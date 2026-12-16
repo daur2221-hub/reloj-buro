@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Buró</string>
+    <string name="notification_listener_label">Buró — Control multimedia</string>
+    <string name="dream_service_label">Buró — Reloj Nocturno</string>
+    <string name="dock_channel_name">Modo buró automático</string>
+    <string name="dock_notification_title">Buró listo para modo nocturno</string>
+    <string name="dock_notification_text">Se abrirá al conectar el cargador en horizontal.</string>
+</resources>

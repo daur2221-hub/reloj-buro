@@ -1,0 +1,6 @@
+{
+  "name": "Buró",
+  "description": "Reloj nocturno AMOLED en horizontal con cielo dinámico según la hora, sensor de luz ambiental, anti-quemadura, música del sistema y control Bluetooth LE para tiras BJ_LED_M.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

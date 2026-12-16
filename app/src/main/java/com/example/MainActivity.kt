@@ -1,0 +1,265 @@
+package com.example
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.model.AmbientLightMode
+import com.example.service.DockMonitorService
+import com.example.ui.BuroViewModel
+import com.example.ui.nightstand.NightstandShell
+import com.example.ui.setup.SetupWizardScreen
+import com.example.ui.theme.BuroTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: BuroViewModel by viewModels()
+
+    private var launchedViaAutoDock = false
+    private var sawChargingSession = false
+
+    private val powerAndCloseReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                DockMonitorService.ACTION_CLOSE_BURO -> {
+                    val s = viewModel.settings.value
+                    if (s.isSetupCompleted && s.autoDockEnabled && !viewModel.isSettingsOpen.value) {
+                        finishAndRemoveTask()
+                    }
+                }
+                Intent.ACTION_POWER_CONNECTED -> {
+                    sawChargingSession = true
+                }
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    val s = viewModel.settings.value
+                    if (s.isSetupCompleted &&
+                        s.autoDockEnabled &&
+                        !viewModel.isSettingsOpen.value &&
+                        (launchedViaAutoDock || sawChargingSession)
+                    ) {
+                        finishAndRemoveTask()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        configureImmersiveNightstandWindow()
+        launchedViaAutoDock = intent?.getBooleanExtra(DockMonitorService.EXTRA_AUTO_DOCKED, false) == true
+        sawChargingSession = isCurrentlyCharging()
+
+        val filter = IntentFilter().apply {
+            addAction(DockMonitorService.ACTION_CLOSE_BURO)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(powerAndCloseReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(powerAndCloseReceiver, filter)
+        }
+
+        setContent {
+            BuroTheme {
+                val settings by viewModel.settings.collectAsStateWithLifecycle()
+                val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
+                val ambientMode by viewModel.ambientMode.collectAsStateWithLifecycle()
+                val currentLux by viewModel.currentLux.collectAsStateWithLifecycle()
+                val hasLightSensor by viewModel.hasLightSensor.collectAsStateWithLifecycle()
+                val formattedTime by viewModel.formattedTime.collectAsStateWithLifecycle()
+                val formattedDate by viewModel.formattedDate.collectAsStateWithLifecycle()
+                val minuteOfDay by viewModel.minuteOfDay.collectAsStateWithLifecycle()
+                val minuteTick by viewModel.minuteTick.collectAsStateWithLifecycle()
+                val activeDuoCard by viewModel.activeDuoCard.collectAsStateWithLifecycle()
+                val weather by viewModel.weather.collectAsStateWithLifecycle()
+                val isWeatherLoading by viewModel.isWeatherLoading.collectAsStateWithLifecycle()
+                val music by viewModel.musicState.collectAsStateWithLifecycle()
+                val nextAlarm by viewModel.nextAlarm.collectAsStateWithLifecycle()
+                val ledTimerSec by viewModel.ledOffTimerRemainingSec.collectAsStateWithLifecycle()
+                val sleepTimerSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
+
+                val bleConnState by viewModel.bleController.connectionState.collectAsStateWithLifecycle()
+                val bleDevices by viewModel.bleController.discoveredDevices.collectAsStateWithLifecycle()
+                val bleConnectedName by viewModel.bleController.connectedDeviceName.collectAsStateWithLifecycle()
+                val bleWritableChars by viewModel.bleController.writableCharacteristics.collectAsStateWithLifecycle()
+                val bleSelectedWriteChar by viewModel.bleController.selectedWriteCharUuid.collectAsStateWithLifecycle()
+                val bleProtocol by viewModel.bleController.protocolVariant.collectAsStateWithLifecycle()
+                val bleLogs by viewModel.bleController.logs.collectAsStateWithLifecycle()
+                val bleLastError by viewModel.bleController.lastError.collectAsStateWithLifecycle()
+                val isLedPowerOn by viewModel.bleController.isLedPowerOn.collectAsStateWithLifecycle()
+                val hasCompletedLedTest by viewModel.bleController.hasCompletedMinimalTest.collectAsStateWithLifecycle()
+
+                val showWizard = !settings.isSetupCompleted || isSettingsOpen
+
+                // Adjust physical window screen brightness by ambient light mode
+                LaunchedEffect(ambientMode, showWizard) {
+                    applyWindowBrightness(if (showWizard) AmbientLightMode.NORMAL else ambientMode)
+                }
+
+                if (showWizard) {
+                    SetupWizardScreen(
+                        settings = settings,
+                        hasLightSensor = hasLightSensor,
+                        currentLux = currentLux,
+                        weather = weather,
+                        isWeatherLoading = isWeatherLoading,
+                        hasLocationPermission = viewModel.weatherRepo.hasCoarseLocationPermission(),
+                        music = music,
+                        nextAlarm = nextAlarm,
+                        hasNotificationPostPermission = viewModel.canNotifyDock(),
+                        bleConnectionState = bleConnState,
+                        bleDevices = bleDevices,
+                        bleWritableChars = bleWritableChars,
+                        bleSelectedWriteChar = bleSelectedWriteChar,
+                        bleProtocol = bleProtocol,
+                        bleLogs = bleLogs,
+                        bleLastError = bleLastError,
+                        hasCompletedLedTest = hasCompletedLedTest,
+                        hasBlePermissions = viewModel.bleController.hasBlePermissions(),
+                        requiredBlePermissions = viewModel.bleController.requiredPermissions(),
+                        onToggleAutoDock = viewModel::setAutoDockEnabled,
+                        onSelectDefaultDuoCard = viewModel::setDefaultDuoCard,
+                        onSelectBurnInMode = viewModel::setBurnInMode,
+                        onSelectLightSpeed = viewModel::setLightResponseSpeed,
+                        onSelectSleepTimeout = viewModel::setSleepTimeoutMinutes,
+                        onOpenNotificationListenerSettings = viewModel::openNotificationAccessSettings,
+                        onRefreshMediaSession = viewModel::refreshMediaSession,
+                        onTestWeatherLive = { viewModel.refreshWeather(requireLive = true) },
+                        onOpenSystemClock = viewModel::openSystemClock,
+                        onRefreshAlarm = viewModel::refreshAlarm,
+                        onScanBle = viewModel::scanAndPairLed,
+                        onConnectBleDevice = viewModel::connectLedDevice,
+                        onSelectBleWriteChar = viewModel::selectLedWriteCharacteristic,
+                        onSelectBleProtocol = viewModel::selectLedProtocol,
+                        onTestLedPower = viewModel::sendLedPower,
+                        onTestLedWarmColor = {
+                            viewModel.setLedColorAndBrightness(0xFFFF9838.toInt(), 0.85f)
+                        },
+                        onLaunchNightstand = viewModel::completeSetupAndLaunchNightstand,
+                        onDismissIfAlreadyConfigured = viewModel::closeSetupWizardIfConfigured
+                    )
+                } else {
+                    NightstandShell(
+                        formattedTime = formattedTime,
+                        formattedDate = formattedDate,
+                        minuteOfDay = minuteOfDay,
+                        minuteTick = minuteTick,
+                        burnInMode = settings.burnInMode,
+                        ambientMode = ambientMode,
+                        activeDuoCard = activeDuoCard,
+                        weather = weather,
+                        music = music,
+                        nextAlarm = nextAlarm,
+                        isLedOn = isLedPowerOn,
+                        ledColorArgb = settings.ledColorArgb,
+                        ledBrightness = settings.ledBrightness,
+                        ledTimerRemainingSec = ledTimerSec,
+                        sleepTimerRemainingSec = sleepTimerSec,
+                        bleConnectionState = bleConnState,
+                        bleConnectedName = bleConnectedName,
+                        bleDiscoveredDevices = bleDevices,
+                        bleWritableChars = bleWritableChars,
+                        bleSelectedWriteChar = bleSelectedWriteChar,
+                        bleProtocol = bleProtocol,
+                        bleLogs = bleLogs,
+                        bleLastError = bleLastError,
+                        hasBlePermissions = viewModel.bleController.hasBlePermissions(),
+                        requiredBlePermissions = viewModel.bleController.requiredPermissions(),
+                        onUserInteraction = viewModel::registerUserInteraction,
+                        onWakeFromSleep = { viewModel.wakeFromSleep() },
+                        onOpenSetupLongPress = viewModel::openSetupWizard,
+                        onSelectDuoCard = viewModel::selectActiveDuoCard,
+                        onToggleMusicPlayPause = viewModel::togglePlayPause,
+                        onNextTrack = viewModel::skipNext,
+                        onPreviousTrack = viewModel::skipPrevious,
+                        onOpenClockApp = viewModel::openSystemClock,
+                        onToggleLedPower = viewModel::toggleLedPower,
+                        onSendLedPower = viewModel::sendLedPower,
+                        onChangeLedColorAndBrightness = viewModel::setLedColorAndBrightness,
+                        onSelectLedTimer = viewModel::setLedOffTimer,
+                        onSelectSleepTimer = viewModel::startSleepTimer,
+                        onScanBle = viewModel::scanAndPairLed,
+                        onDisconnectBle = { viewModel.bleController.disconnect() },
+                        onConnectBleDevice = viewModel::connectLedDevice,
+                        onSelectBleWriteChar = viewModel::selectLedWriteCharacteristic,
+                        onSelectBleProtocol = viewModel::selectLedProtocol
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(DockMonitorService.EXTRA_AUTO_DOCKED, false)) {
+            launchedViaAutoDock = true
+            sawChargingSession = true
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onForegroundStarted()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshMediaSession()
+        viewModel.refreshAlarm()
+    }
+
+    override fun onStop() {
+        viewModel.onForegroundStopped()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(powerAndCloseReceiver) }
+        super.onDestroy()
+    }
+
+    private fun configureImmersiveNightstandWindow() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun applyWindowBrightness(mode: AmbientLightMode) {
+        val attrs = window.attributes
+        attrs.screenBrightness = when (mode) {
+            AmbientLightMode.NORMAL -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            AmbientLightMode.NIGHT -> 0.04f
+            AmbientLightMode.SLEEP -> 0.005f
+        }
+        window.attributes = attrs
+    }
+
+    private fun isCurrentlyCharging(): Boolean {
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?: return false
+        val plugged = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        return plugged == BatteryManager.BATTERY_PLUGGED_AC ||
+            plugged == BatteryManager.BATTERY_PLUGGED_USB ||
+            plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS
+    }
+}
