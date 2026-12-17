@@ -1,16 +1,22 @@
 package com.example.ui.nightstand
 
+import android.Manifest
+import android.graphics.Color as AndroidColor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothSearching
+import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
@@ -41,15 +49,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.model.AmbientLightMode
 import com.example.model.BleConnectionState
 import com.example.model.BleDiscoveredDevice
 import com.example.model.LedEffectSpeed
@@ -60,8 +77,14 @@ import com.example.ui.theme.BuroCardScrim
 import com.example.ui.theme.BuroError
 import com.example.ui.theme.BuroIvory
 import com.example.ui.theme.BuroMuted
-import com.example.ui.theme.BuroNightRed
+import com.example.ui.theme.BuroObsidian
 import com.example.ui.theme.BuroSuccess
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val LedPresetColors = listOf(
     0xFFFF9838.toInt(), // Ámbar buró
@@ -76,7 +99,6 @@ private val LedPresetColors = listOf(
 
 @Composable
 fun LightsScreen(
-    ambientMode: AmbientLightMode,
     isLedOn: Boolean,
     selectedColorArgb: Int,
     secondaryColorArgb: Int,
@@ -90,11 +112,14 @@ fun LightsScreen(
     lastError: String?,
     hasBlePermissions: Boolean,
     requiredBlePermissions: Array<String>,
+    hasRecordAudioPermission: Boolean,
+    musicReactorStatus: String,
+    onRefreshPermissions: () -> Unit,
     onScanOrReconnect: () -> Unit,
     onDisconnect: () -> Unit,
     onConnectDevice: (String, String) -> Unit,
     onTogglePower: () -> Unit,
-    onChangeColorAndBrightness: (Int, Float) -> Unit,
+    onChangeColorAndBrightness: (Int, Float, Boolean) -> Unit,
     onSelectSecondaryColor: (Int) -> Unit,
     onSelectTimerMinutes: (Int?) -> Unit,
     onStartEffect: (LedEffectType) -> Unit,
@@ -102,19 +127,28 @@ fun LightsScreen(
     onSelectEffectSpeed: (LedEffectSpeed) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val permissionLauncher = rememberLauncherForActivityResult(
+    val blePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
+        onRefreshPermissions()
         if (results.values.all { it }) {
             onScanOrReconnect()
         }
     }
 
-    val primaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroIvory
-    val secondaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed.copy(alpha = 0.65f) else BuroMuted
-    val accent = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroAmber
-    val panelBg = if (ambientMode == AmbientLightMode.NIGHT) Color(0x99120202) else BuroCardScrim
-    val panelBorder = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed.copy(alpha = 0.25f) else BuroCardBorder
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        onRefreshPermissions()
+        onStartEffect(LedEffectType.MUSIC_SYNC)
+    }
+
+    // Never apply night red tint to the color picker / lights screen
+    val primaryText = BuroIvory
+    val secondaryText = BuroMuted
+    val accent = BuroAmber
+    val panelBg = BuroCardScrim
+    val panelBorder = BuroCardBorder
 
     BoxWithConstraints(
         modifier = modifier
@@ -127,10 +161,9 @@ fun LightsScreen(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // Left: Power, connection badge, color swatches, brightness, off-timer
                 Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.04f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(24.dp))
                         .background(panelBg)
@@ -152,7 +185,7 @@ fun LightsScreen(
                         accent = accent,
                         onScanOrReconnect = {
                             if (hasBlePermissions) onScanOrReconnect()
-                            else permissionLauncher.launch(requiredBlePermissions)
+                            else blePermissionLauncher.launch(requiredBlePermissions)
                         },
                         onDisconnect = onDisconnect,
                         onTogglePower = onTogglePower,
@@ -162,10 +195,9 @@ fun LightsScreen(
                     )
                 }
 
-                // Right: Software LED Effects + Speed + Device quick picker if disconnected
                 Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.96f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(24.dp))
                         .background(panelBg)
@@ -179,9 +211,14 @@ fun LightsScreen(
                         connectionState = connectionState,
                         discoveredDevices = discoveredDevices,
                         lastError = lastError,
+                        hasRecordAudioPermission = hasRecordAudioPermission,
+                        musicReactorStatus = musicReactorStatus,
                         primaryText = primaryText,
                         secondaryText = secondaryText,
                         accent = accent,
+                        onRequestAudioPermission = {
+                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
                         onStartEffect = onStartEffect,
                         onStopEffect = onStopEffect,
                         onSelectEffectSpeed = onSelectEffectSpeed,
@@ -218,7 +255,7 @@ fun LightsScreen(
                             accent = accent,
                             onScanOrReconnect = {
                                 if (hasBlePermissions) onScanOrReconnect()
-                                else permissionLauncher.launch(requiredBlePermissions)
+                                else blePermissionLauncher.launch(requiredBlePermissions)
                             },
                             onDisconnect = onDisconnect,
                             onTogglePower = onTogglePower,
@@ -244,9 +281,14 @@ fun LightsScreen(
                             connectionState = connectionState,
                             discoveredDevices = discoveredDevices,
                             lastError = lastError,
+                            hasRecordAudioPermission = hasRecordAudioPermission,
+                            musicReactorStatus = musicReactorStatus,
                             primaryText = primaryText,
                             secondaryText = secondaryText,
                             accent = accent,
+                            onRequestAudioPermission = {
+                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            },
                             onStartEffect = onStartEffect,
                             onStopEffect = onStopEffect,
                             onSelectEffectSpeed = onSelectEffectSpeed,
@@ -275,10 +317,15 @@ private fun PowerColorAndTimerSection(
     onScanOrReconnect: () -> Unit,
     onDisconnect: () -> Unit,
     onTogglePower: () -> Unit,
-    onChangeColorAndBrightness: (Int, Float) -> Unit,
+    onChangeColorAndBrightness: (Int, Float, Boolean) -> Unit,
     onSelectSecondaryColor: (Int) -> Unit,
     onSelectTimerMinutes: (Int?) -> Unit
 ) {
+    var showColorWheel by remember { mutableStateOf(false) }
+    var wheelPreviewArgb by remember(selectedColorArgb) { mutableIntStateOf(selectedColorArgb) }
+    var timerDraftMinutes by remember { mutableIntStateOf(0) }
+    val displayedTimerMins = ledTimerRemainingSec?.let { ((it + 59) / 60).coerceIn(1, 60) } ?: timerDraftMinutes
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -340,9 +387,11 @@ private fun PowerColorAndTimerSection(
                 OutlinedButton(
                     onClick = onDisconnect,
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("ble_disconnect_button")
                 ) {
-                    Text("Soltar", color = secondaryText, style = MaterialTheme.typography.labelMedium)
+                    Text("Desconectar", color = secondaryText, style = MaterialTheme.typography.labelMedium)
                 }
             }
 
@@ -377,30 +426,131 @@ private fun PowerColorAndTimerSection(
         }
     }
 
-    // Primary color swatches (tapping cancels any running software effect)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        LedPresetColors.forEach { argb ->
-            val selected = argb == selectedColorArgb
-            Box(
+    // Color picker header + Paleta / Rueda toggle
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (showColorWheel) "Rueda de color" else "Colores rápidos",
+                style = MaterialTheme.typography.labelLarge,
+                color = secondaryText
+            )
+            Surface(
+                onClick = { showColorWheel = !showColorWheel },
+                shape = RoundedCornerShape(12.dp),
+                color = if (showColorWheel) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.07f),
+                border = BorderStroke(1.dp, if (showColorWheel) accent else Color.White.copy(alpha = 0.15f)),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(Color(argb))
-                    .border(
-                        width = if (selected) 3.dp else 1.dp,
-                        color = if (selected) primaryText else Color.White.copy(alpha = 0.25f),
-                        shape = CircleShape
+                    .height(40.dp)
+                    .testTag("lights_color_wheel_toggle")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (showColorWheel) Icons.Rounded.Palette else Icons.Rounded.ColorLens,
+                        contentDescription = null,
+                        tint = if (showColorWheel) accent else primaryText,
+                        modifier = Modifier.size(16.dp)
                     )
-                    .clickable { onChangeColorAndBrightness(argb, brightness) }
-                    .testTag("led_color_${argb.toUInt().toString(16)}")
-            )
+                    Text(
+                        text = if (showColorWheel) "Paleta" else "Rueda",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (showColorWheel) accent else primaryText
+                    )
+                }
+            }
+        }
+
+        if (showColorWheel) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                HsvColorWheel(
+                    selectedColorArgb = wheelPreviewArgb,
+                    onColorChanged = { previewArgb ->
+                        wheelPreviewArgb = previewArgb
+                    },
+                    modifier = Modifier
+                        .size(116.dp)
+                        .testTag("lights_color_wheel_canvas")
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(wheelPreviewArgb))
+                                .border(2.dp, primaryText, CircleShape)
+                        )
+                        Text(
+                            text = "Vista previa",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = secondaryText
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            onChangeColorAndBrightness(wheelPreviewArgb, brightness, false)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = BuroObsidian
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .testTag("lights_apply_wheel_color")
+                    ) {
+                        Text("Aplicar color", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LedPresetColors.forEach { argb ->
+                    val selected = argb == selectedColorArgb
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(argb))
+                            .border(
+                                width = if (selected) 3.dp else 1.dp,
+                                color = if (selected) primaryText else Color.White.copy(alpha = 0.25f),
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                wheelPreviewArgb = argb
+                                onChangeColorAndBrightness(argb, brightness, false)
+                            }
+                            .testTag("led_color_${argb.toUInt().toString(16)}")
+                    )
+                }
+            }
         }
     }
 
@@ -422,7 +572,7 @@ private fun PowerColorAndTimerSection(
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(Color(argb))
                         .border(
@@ -436,86 +586,78 @@ private fun PowerColorAndTimerSection(
         }
     }
 
-    // Brightness slider
+    // Brightness slider with spacious horizontal breathing room
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "${(brightness * 100).toInt()}%",
-            style = MaterialTheme.typography.titleMedium,
+            text = "Brillo ${(brightness * 100).roundToInt()}%",
+            style = MaterialTheme.typography.labelLarge,
             color = secondaryText,
-            modifier = Modifier.width(44.dp)
+            modifier = Modifier.width(78.dp)
         )
         Slider(
             value = brightness,
             onValueChange = { next ->
-                onChangeColorAndBrightness(selectedColorArgb, next)
+                onChangeColorAndBrightness(selectedColorArgb, next, true)
             },
-            valueRange = 0.1f..1f,
+            onValueChangeFinished = {
+                onChangeColorAndBrightness(selectedColorArgb, brightness, false)
+            },
+            valueRange = 0.05f..1f,
             colors = SliderDefaults.colors(
                 thumbColor = accent,
                 activeTrackColor = accent,
                 inactiveTrackColor = primaryText.copy(alpha = 0.15f)
             ),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .testTag("lights_brightness_slider")
         )
     }
 
-    // Off Timer pills
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Off-timer: 5-minute steps slider (0 = Sin, 5m..60m) with sunset fade-down
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Temporizador",
+                text = "Apagado (atardecer)",
                 style = MaterialTheme.typography.labelLarge,
                 color = secondaryText
             )
-            if (ledTimerRemainingSec != null) {
-                Text(
-                    text = formatRemainingMmSs(ledTimerRemainingSec),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = accent
-                )
-            }
+            Text(
+                text = ledTimerRemainingSec?.let { formatRemainingMmSs(it) }
+                    ?: if (displayedTimerMins == 0) "Sin" else "${displayedTimerMins}m",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (ledTimerRemainingSec != null) accent else secondaryText,
+                modifier = Modifier.testTag("lights_timer_readout")
+            )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf<Int?>(null, 15, 30, 45, 60).forEach { mins ->
-                val isSelected = when {
-                    mins == null -> ledTimerRemainingSec == null
-                    ledTimerRemainingSec == null -> false
-                    else -> ledTimerRemainingSec in ((mins - 1) * 60 + 1)..(mins * 60)
-                }
-                Surface(
-                    onClick = { onSelectTimerMinutes(mins) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isSelected) accent else Color.White.copy(alpha = 0.14f)
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("led_timer_${mins ?: 0}")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = mins?.let { "${it}m" } ?: "Sin",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSelected) accent else primaryText
-                        )
-                    }
-                }
-            }
-        }
+        Slider(
+            value = displayedTimerMins.toFloat(),
+            onValueChange = { raw ->
+                val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(0, 60)
+                timerDraftMinutes = snapped
+                onSelectTimerMinutes(if (snapped == 0) null else snapped)
+            },
+            valueRange = 0f..60f,
+            steps = 11,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = primaryText.copy(alpha = 0.15f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("lights_timer_slider")
+        )
     }
 }
 
@@ -526,9 +668,12 @@ private fun EffectsControlSection(
     connectionState: BleConnectionState,
     discoveredDevices: List<BleDiscoveredDevice>,
     lastError: String?,
+    hasRecordAudioPermission: Boolean,
+    musicReactorStatus: String,
     primaryText: Color,
     secondaryText: Color,
     accent: Color,
+    onRequestAudioPermission: () -> Unit,
     onStartEffect: (LedEffectType) -> Unit,
     onStopEffect: () -> Unit,
     onSelectEffectSpeed: (LedEffectSpeed) -> Unit,
@@ -607,14 +752,15 @@ private fun EffectsControlSection(
         )
     }
 
-    // 5 software effects arranged in compact rows
     val effects = listOf(
         LedEffectType.BREATHING,
         LedEffectType.DUAL_GRADIENT,
         LedEffectType.RAINBOW,
         LedEffectType.CANDLE,
-        LedEffectType.SUNSET
+        LedEffectType.SUNSET,
+        LedEffectType.MUSIC_SYNC
     )
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         effects.chunked(2).forEach { rowItems ->
             Row(
@@ -635,7 +781,7 @@ private fun EffectsControlSection(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .height(48.dp)
                             .testTag("led_effect_${effect.name.lowercase()}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -648,14 +794,42 @@ private fun EffectsControlSection(
                         }
                     }
                 }
-                if (rowItems.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+
+    if (activeEffect == LedEffectType.MUSIC_SYNC) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = musicReactorStatus,
+                style = MaterialTheme.typography.labelMedium,
+                color = secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (!hasRecordAudioPermission) {
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = onRequestAudioPermission,
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Text("Audio real", color = accent, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
     }
 
-    // Speed selector
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = "Velocidad",
@@ -691,5 +865,98 @@ private fun EffectsControlSection(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HsvColorWheel(
+    selectedColorArgb: Int,
+    onColorChanged: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val initialHsv = remember(selectedColorArgb) {
+        FloatArray(3).also { AndroidColor.colorToHSV(selectedColorArgb, it) }
+    }
+    var hue by remember(selectedColorArgb) { mutableFloatStateOf(initialHsv[0]) }
+    var sat by remember(selectedColorArgb) { mutableFloatStateOf(initialHsv[1]) }
+
+    fun updateFromOffset(pos: Offset, width: Float, height: Float) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val radius = (minOf(width, height) / 2f).coerceAtLeast(1f)
+        val dx = pos.x - cx
+        val dy = pos.y - cy
+        val angleRad = atan2(dy, dx)
+        var angleDeg = Math.toDegrees(angleRad.toDouble()).toFloat()
+        if (angleDeg < 0f) angleDeg += 360f
+        val distance = hypot(dx, dy)
+        val nextSat = (distance / radius).coerceIn(0f, 1f)
+        hue = angleDeg
+        sat = nextSat
+        onColorChanged(AndroidColor.HSVToColor(floatArrayOf(angleDeg, nextSat, 1f)))
+    }
+
+    val hueSweep = remember {
+        Brush.sweepGradient(
+            colors = listOf(
+                Color.Red,
+                Color.Yellow,
+                Color.Green,
+                Color.Cyan,
+                Color.Blue,
+                Color.Magenta,
+                Color.Red
+            )
+        )
+    }
+
+    Canvas(
+        modifier = modifier
+            .clip(CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    updateFromOffset(offset, size.width.toFloat(), size.height.toFloat())
+                }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures { change, _ ->
+                    change.consume()
+                    updateFromOffset(change.position, size.width.toFloat(), size.height.toFloat())
+                }
+            }
+    ) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = size.minDimension / 2f
+        drawCircle(brush = hueSweep, radius = radius, center = center)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White, Color.White.copy(alpha = 0f)),
+                center = center,
+                radius = radius
+            ),
+            radius = radius,
+            center = center
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.28f),
+            radius = radius - 1.dp.toPx(),
+            center = center,
+            style = Stroke(width = 2.dp.toPx())
+        )
+
+        val rad = Math.toRadians(hue.toDouble())
+        val knobX = center.x + (cos(rad) * sat * (radius - 6.dp.toPx())).toFloat()
+        val knobY = center.y + (sin(rad) * sat * (radius - 6.dp.toPx())).toFloat()
+        drawCircle(
+            color = Color(AndroidColor.HSVToColor(floatArrayOf(hue, sat, 1f))),
+            radius = 8.dp.toPx(),
+            center = Offset(knobX, knobY)
+        )
+        drawCircle(
+            color = Color.White,
+            radius = 8.dp.toPx(),
+            center = Offset(knobX, knobY),
+            style = Stroke(width = 2.5.dp.toPx())
+        )
     }
 }

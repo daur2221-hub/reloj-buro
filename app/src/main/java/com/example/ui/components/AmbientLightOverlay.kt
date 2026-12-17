@@ -13,26 +13,21 @@ import androidx.compose.ui.input.pointer.pointerInput
 import com.example.model.AmbientLightMode
 
 /**
- * Aplica el tinte rojo nocturno cuando la luz del cuarto está apagada,
- * y en modo Dormir oscurece prácticamente a 0 brillo interceptando el primer
- * toque únicamente para despertar a modo Noche sin activar controles debajo.
+ * Aplica el tinte rojo nocturno solo en desuso (cuando no está en despertar temporal
+ * por interacción ni sobre pantallas de color/configuración).
+ * En modo Dormir oscurece prácticamente a 0 brillo interceptando el primer toque
+ * únicamente para despertar sin activar controles debajo.
  */
 @Composable
 fun AmbientLightOverlay(
     ambientMode: AmbientLightMode,
+    isTemporarilyBright: Boolean,
+    suppressRedTint: Boolean,
     onWakeFromSleep: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    when (ambientMode) {
-        AmbientLightMode.NORMAL -> Unit
-        AmbientLightMode.NIGHT -> {
-            Box(
-                modifier = modifier
-                    .fillMaxSize()
-                    .background(Color(0x523B0404))
-            )
-        }
-        AmbientLightMode.SLEEP -> {
+    when {
+        ambientMode == AmbientLightMode.SLEEP -> {
             Box(
                 modifier = modifier
                     .fillMaxSize()
@@ -46,6 +41,13 @@ fun AmbientLightOverlay(
                             onWakeFromSleep()
                         }
                     }
+            )
+        }
+        ambientMode == AmbientLightMode.NIGHT && !isTemporarilyBright && !suppressRedTint -> {
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(Color(0x523B0404))
             )
         }
     }

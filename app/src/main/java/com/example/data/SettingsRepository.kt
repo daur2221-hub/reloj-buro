@@ -14,7 +14,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.BleProtocolVariant
 import com.example.model.BurnInMode
 import com.example.model.BuroSettings
+import com.example.model.CameraIslandMode
+import com.example.model.ClockSizeOption
 import com.example.model.DuoCardType
+import com.example.model.LedColorCalibration
 import com.example.model.LightResponseSpeed
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -32,7 +35,7 @@ private val Context.buroDataStore: DataStore<Preferences> by preferencesDataStor
 class SettingsRepository(private val context: Context) {
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
     }
 
     private object Keys {
@@ -41,6 +44,8 @@ class SettingsRepository(private val context: Context) {
         val DEFAULT_DUO_CARD = stringPreferencesKey("default_duo_card")
         val BURN_IN_MODE = stringPreferencesKey("burn_in_mode")
         val LIGHT_RESPONSE_SPEED = stringPreferencesKey("light_response_speed")
+        val CUSTOM_NIGHT_LUX = floatPreferencesKey("custom_night_lux")
+        val NIGHT_RETURN_DELAY_SEC = intPreferencesKey("night_return_delay_sec")
         val SLEEP_TIMEOUT_MINUTES = intPreferencesKey("sleep_timeout_minutes")
         val AUTO_DOCK_ENABLED = booleanPreferencesKey("auto_dock_enabled")
         val SKIPPED_AUTO_DOCK = booleanPreferencesKey("skipped_auto_dock")
@@ -55,6 +60,18 @@ class SettingsRepository(private val context: Context) {
         val LED_COLOR_ARGB = intPreferencesKey("led_color_argb")
         val LED_SECONDARY_COLOR_ARGB = intPreferencesKey("led_secondary_color_argb")
         val LED_BRIGHTNESS = floatPreferencesKey("led_brightness")
+        val LED_GAMMA = floatPreferencesKey("led_gamma")
+        val LED_RED_GAIN = floatPreferencesKey("led_red_gain")
+        val LED_GREEN_GAIN = floatPreferencesKey("led_green_gain")
+        val LED_BLUE_GAIN = floatPreferencesKey("led_blue_gain")
+        val CLOCK_SHOW_DATE = booleanPreferencesKey("clock_show_date")
+        val CLOCK_SHOW_ALARM = booleanPreferencesKey("clock_show_alarm")
+        val CLOCK_SHOW_WEATHER = booleanPreferencesKey("clock_show_weather")
+        val CLOCK_SHOW_BATTERY = booleanPreferencesKey("clock_show_battery")
+        val CLOCK_SIZE = stringPreferencesKey("clock_size")
+        val CAMERA_ISLAND_MODE = stringPreferencesKey("camera_island_mode")
+        val SUNRISE_ALARM_ENABLED = booleanPreferencesKey("sunrise_alarm_enabled")
+        val SUNRISE_LEAD_MINUTES = intPreferencesKey("sunrise_lead_minutes")
     }
 
     val settingsFlow: Flow<BuroSettings> = context.buroDataStore.data
@@ -71,13 +88,13 @@ class SettingsRepository(private val context: Context) {
             val rawSetupDone = prefs[Keys.SETUP_COMPLETED] ?: false
             val schemaVer = prefs[Keys.CONFIG_SCHEMA_VERSION] ?: 1
 
-            // Detecta configuración a medias o heredada de 0.1.0 sin migración limpia
             val hasCorruptEnum =
                 (prefs[Keys.DEFAULT_DUO_CARD]?.let { v -> DuoCardType.entries.none { it.name == v } } == true) ||
                     (prefs[Keys.BURN_IN_MODE]?.let { v -> BurnInMode.entries.none { it.name == v } } == true) ||
                     (prefs[Keys.LIGHT_RESPONSE_SPEED]?.let { v -> LightResponseSpeed.entries.none { it.name == v } } == true)
 
-            val validSetupDone = rawSetupDone && schemaVer >= CURRENT_SCHEMA_VERSION && !hasCorruptEnum
+            // Preserve setup completion smoothly when migrating schema 2 -> 3
+            val validSetupDone = rawSetupDone && schemaVer >= 2 && !hasCorruptEnum
 
             BuroSettings(
                 configSchemaVersion = schemaVer,
@@ -91,6 +108,8 @@ class SettingsRepository(private val context: Context) {
                 lightResponseSpeed = prefs[Keys.LIGHT_RESPONSE_SPEED]?.let { name ->
                     LightResponseSpeed.entries.firstOrNull { it.name == name }
                 } ?: LightResponseSpeed.STANDARD,
+                customNightLuxThreshold = prefs[Keys.CUSTOM_NIGHT_LUX],
+                nightReturnDelaySec = (prefs[Keys.NIGHT_RETURN_DELAY_SEC] ?: 15).coerceIn(5, 120),
                 sleepTimeoutMinutes = (prefs[Keys.SLEEP_TIMEOUT_MINUTES] ?: 2).coerceIn(1, 10),
                 autoDockEnabled = prefs[Keys.AUTO_DOCK_ENABLED] ?: true,
                 skippedAutoDock = prefs[Keys.SKIPPED_AUTO_DOCK] ?: false,
@@ -108,14 +127,26 @@ class SettingsRepository(private val context: Context) {
                 } ?: BleProtocolVariant.MOHUAN_69_96,
                 ledColorArgb = prefs[Keys.LED_COLOR_ARGB] ?: 0xFFFF9838.toInt(),
                 ledSecondaryColorArgb = prefs[Keys.LED_SECONDARY_COLOR_ARGB] ?: 0xFF64B5F6.toInt(),
-                ledBrightness = (prefs[Keys.LED_BRIGHTNESS] ?: 0.85f).coerceIn(0.05f, 1f)
+                ledBrightness = (prefs[Keys.LED_BRIGHTNESS] ?: 0.85f).coerceIn(0.05f, 1f),
+                ledGamma = (prefs[Keys.LED_GAMMA] ?: 2.2f).coerceIn(1.2f, 3.2f),
+                ledRedGain = (prefs[Keys.LED_RED_GAIN] ?: 1.0f).coerceIn(0.3f, 1.2f),
+                ledGreenGain = (prefs[Keys.LED_GREEN_GAIN] ?: 0.85f).coerceIn(0.3f, 1.2f),
+                ledBlueGain = (prefs[Keys.LED_BLUE_GAIN] ?: 0.72f).coerceIn(0.3f, 1.2f),
+                clockShowDate = prefs[Keys.CLOCK_SHOW_DATE] ?: true,
+                clockShowAlarm = prefs[Keys.CLOCK_SHOW_ALARM] ?: true,
+                clockShowMiniWeather = prefs[Keys.CLOCK_SHOW_WEATHER] ?: true,
+                clockShowBattery = prefs[Keys.CLOCK_SHOW_BATTERY] ?: true,
+                clockSize = prefs[Keys.CLOCK_SIZE]?.let { name ->
+                    ClockSizeOption.entries.firstOrNull { it.name == name }
+                } ?: ClockSizeOption.STANDARD,
+                cameraIslandMode = prefs[Keys.CAMERA_ISLAND_MODE]?.let { name ->
+                    CameraIslandMode.entries.firstOrNull { it.name == name }
+                } ?: CameraIslandMode.AUTO,
+                sunriseAlarmEnabled = prefs[Keys.SUNRISE_ALARM_ENABLED] ?: false,
+                sunriseLeadMinutes = (prefs[Keys.SUNRISE_LEAD_MINUTES] ?: 10).coerceIn(0, 20)
             )
         }
 
-    /**
-     * Si la 0.1.0 dejó setup_completed=true con schema antiguo (< 2) o valores inválidos,
-     * limpia el flag para volver a la configuración inicial sin crashear al abrir.
-     */
     suspend fun repairLegacyOrCorruptStateIfNeeded() {
         runCatching {
             context.buroDataStore.edit { prefs ->
@@ -126,13 +157,15 @@ class SettingsRepository(private val context: Context) {
                         (prefs[Keys.BURN_IN_MODE]?.let { v -> BurnInMode.entries.none { it.name == v } } == true) ||
                         (prefs[Keys.LIGHT_RESPONSE_SPEED]?.let { v -> LightResponseSpeed.entries.none { it.name == v } } == true)
 
-                if (rawSetup && (schema < CURRENT_SCHEMA_VERSION || corruptEnum)) {
+                if (rawSetup && (schema < 2 || corruptEnum)) {
                     prefs[Keys.SETUP_COMPLETED] = false
                     prefs[Keys.CONFIG_SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
                     AppDiagnosticLogger.logInfo(
                         "Configuración",
-                        "Estado previo de 0.1.0 o incompleto detectado; regresando al asistente de configuración."
+                        "Estado previo incompleto detectado; regresando al asistente de configuración."
                     )
+                } else if (schema < CURRENT_SCHEMA_VERSION) {
+                    prefs[Keys.CONFIG_SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
                 }
             }
         }.onFailure { err ->
@@ -166,6 +199,17 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setLightResponseSpeed(speed: LightResponseSpeed) {
         context.buroDataStore.edit { it[Keys.LIGHT_RESPONSE_SPEED] = speed.name }
+    }
+
+    suspend fun setCustomNightLuxThreshold(lux: Float?) {
+        context.buroDataStore.edit {
+            if (lux == null) it.remove(Keys.CUSTOM_NIGHT_LUX)
+            else it[Keys.CUSTOM_NIGHT_LUX] = lux.coerceIn(1f, 15f)
+        }
+    }
+
+    suspend fun setNightReturnDelaySec(seconds: Int) {
+        context.buroDataStore.edit { it[Keys.NIGHT_RETURN_DELAY_SEC] = seconds.coerceIn(5, 120) }
     }
 
     suspend fun setSleepTimeoutMinutes(minutes: Int) {
@@ -222,6 +266,42 @@ class SettingsRepository(private val context: Context) {
             if (secondaryColorArgb != null) {
                 it[Keys.LED_SECONDARY_COLOR_ARGB] = secondaryColorArgb
             }
+        }
+    }
+
+    suspend fun saveLedCalibration(calibration: LedColorCalibration) {
+        context.buroDataStore.edit {
+            it[Keys.LED_GAMMA] = calibration.gamma.coerceIn(1.2f, 3.2f)
+            it[Keys.LED_RED_GAIN] = calibration.redGain.coerceIn(0.3f, 1.2f)
+            it[Keys.LED_GREEN_GAIN] = calibration.greenGain.coerceIn(0.3f, 1.2f)
+            it[Keys.LED_BLUE_GAIN] = calibration.blueGain.coerceIn(0.3f, 1.2f)
+        }
+    }
+
+    suspend fun setClockCustomization(
+        showDate: Boolean,
+        showAlarm: Boolean,
+        showMiniWeather: Boolean,
+        showBattery: Boolean,
+        clockSize: ClockSizeOption
+    ) {
+        context.buroDataStore.edit {
+            it[Keys.CLOCK_SHOW_DATE] = showDate
+            it[Keys.CLOCK_SHOW_ALARM] = showAlarm
+            it[Keys.CLOCK_SHOW_WEATHER] = showMiniWeather
+            it[Keys.CLOCK_SHOW_BATTERY] = showBattery
+            it[Keys.CLOCK_SIZE] = clockSize.name
+        }
+    }
+
+    suspend fun setCameraIslandMode(mode: CameraIslandMode) {
+        context.buroDataStore.edit { it[Keys.CAMERA_ISLAND_MODE] = mode.name }
+    }
+
+    suspend fun setSunriseAlarmSettings(enabled: Boolean, leadMinutes: Int) {
+        context.buroDataStore.edit {
+            it[Keys.SUNRISE_ALARM_ENABLED] = enabled
+            it[Keys.SUNRISE_LEAD_MINUTES] = leadMinutes.coerceIn(0, 20)
         }
     }
 }

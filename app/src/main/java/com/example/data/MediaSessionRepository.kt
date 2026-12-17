@@ -249,6 +249,34 @@ class MediaSessionRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Abre la aplicación dueña de la sesión multimedia activa (ej. YouTube Music, Spotify)
+     * usando su paquete real, sin asumir cuál es ni crashear si no se puede abrir.
+     */
+    fun openActiveMediaApp(): Pair<Boolean, String?> {
+        val pkg = activeController?.packageName ?: _trackState.value.activePackage
+        if (pkg.isNullOrBlank()) {
+            return false to "No hay reproductor activo para abrir."
+        }
+        val launchIntent = runCatching {
+            context.packageManager.getLaunchIntentForPackage(pkg)
+        }.getOrNull()?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (launchIntent == null) {
+            AppDiagnosticLogger.logInfo("Música", "La app $pkg no tiene pantalla principal lanzable.")
+            return false to "No se puede abrir esta app de música ($pkg)."
+        }
+        return runCatching {
+            context.startActivity(launchIntent)
+            true to null
+        }.onFailure { err ->
+            AppDiagnosticLogger.logError("Música", "Error abriendo $pkg", err)
+        }.getOrElse {
+            false to "No se pudo abrir la app de música."
+        }
+    }
+
     private fun computeCurrentPosition(playback: PlaybackState?, durationMs: Long): Long {
         if (playback == null) return 0L
         var pos = playback.position

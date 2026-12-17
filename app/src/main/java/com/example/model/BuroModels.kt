@@ -14,7 +14,8 @@ enum class DuoCardType(val label: String) {
     MUSIC("Música"),
     ALARM("Alarma"),
     LIGHTS("Luces"),
-    SLEEP_TIMER("Dormir")
+    SLEEP_TIMER("Dormir"),
+    GENERAL_TIMER("Temporizador")
 }
 
 enum class BurnInMode(val label: String) {
@@ -29,22 +30,22 @@ enum class LightResponseSpeed(
     val exitNightLux: Float
 ) {
     SOFT(
-        label = "Suave",
-        confirmDelayMs = 8_000L,
-        enterNightLux = 3.0f,
-        exitNightLux = 28.0f
+        label = "Baja",
+        confirmDelayMs = 7_000L,
+        enterNightLux = 2.0f,
+        exitNightLux = 22.0f
     ),
     STANDARD(
-        label = "Estándar",
-        confirmDelayMs = 4_000L,
-        enterNightLux = 5.0f,
-        exitNightLux = 20.0f
+        label = "Media",
+        confirmDelayMs = 5_000L,
+        enterNightLux = 3.5f,
+        exitNightLux = 18.0f
     ),
     FAST(
-        label = "Rápida",
-        confirmDelayMs = 1_500L,
-        enterNightLux = 7.0f,
-        exitNightLux = 16.0f
+        label = "Alta",
+        confirmDelayMs = 3_500L,
+        enterNightLux = 5.5f,
+        exitNightLux = 15.0f
     )
 }
 
@@ -52,6 +53,30 @@ enum class AmbientLightMode {
     NORMAL,
     NIGHT,
     SLEEP
+}
+
+enum class ClockSizeOption(val label: String, val scaleFactor: Float) {
+    COMPACT("Compacta", 0.84f),
+    STANDARD("Normal", 1.0f),
+    LARGE("Grande", 1.15f)
+}
+
+enum class CameraIslandMode(val label: String) {
+    AUTO("Automática"),
+    BATTERY("Solo batería"),
+    MUSIC("Solo música"),
+    TIMER("Solo temporizador"),
+    OFF("Apagada")
+}
+
+enum class SettingsTab(val label: String) {
+    GENERAL("General"),
+    SCREEN_NIGHT("Pantalla y noche"),
+    MUSIC("Música"),
+    LIGHTS("Luces"),
+    ALARM_SUNRISE("Alarma y amanecer"),
+    AUTO_DOCK("Activación"),
+    ADVANCED("Avanzado")
 }
 
 enum class BleProtocolVariant(val label: String) {
@@ -65,21 +90,31 @@ enum class LedEffectType(val label: String) {
     DUAL_GRADIENT("Degradado"),
     RAINBOW("Arcoíris"),
     CANDLE("Vela"),
-    SUNSET("Atardecer")
+    SUNSET("Atardecer"),
+    MUSIC_SYNC("Música")
 }
 
 enum class LedEffectSpeed(val label: String, val stepIntervalMs: Long) {
-    SLOW("Lenta", 650L),
-    MEDIUM("Media", 420L),
-    FAST("Rápida", 260L)
+    SLOW("Lenta", 110L),
+    MEDIUM("Media", 68L),
+    FAST("Rápida", 38L)
 }
 
+data class LedColorCalibration(
+    val gamma: Float = 2.2f,
+    val redGain: Float = 1.0f,
+    val greenGain: Float = 0.85f,
+    val blueGain: Float = 0.72f
+)
+
 data class BuroSettings(
-    val configSchemaVersion: Int = 2,
+    val configSchemaVersion: Int = 3,
     val isSetupCompleted: Boolean = false,
     val defaultDuoCard: DuoCardType = DuoCardType.WEATHER,
     val burnInMode: BurnInMode = BurnInMode.VERY_SOFT,
     val lightResponseSpeed: LightResponseSpeed = LightResponseSpeed.STANDARD,
+    val customNightLuxThreshold: Float? = null,
+    val nightReturnDelaySec: Int = 15,
     val sleepTimeoutMinutes: Int = 2,
     val autoDockEnabled: Boolean = true,
     val skippedAutoDock: Boolean = false,
@@ -93,8 +128,28 @@ data class BuroSettings(
     val ledProtocol: BleProtocolVariant = BleProtocolVariant.MOHUAN_69_96,
     val ledColorArgb: Int = 0xFFFF9838.toInt(),
     val ledSecondaryColorArgb: Int = 0xFF64B5F6.toInt(),
-    val ledBrightness: Float = 0.85f
-)
+    val ledBrightness: Float = 0.85f,
+    val ledGamma: Float = 2.2f,
+    val ledRedGain: Float = 1.0f,
+    val ledGreenGain: Float = 0.85f,
+    val ledBlueGain: Float = 0.72f,
+    val clockShowDate: Boolean = true,
+    val clockShowAlarm: Boolean = true,
+    val clockShowMiniWeather: Boolean = true,
+    val clockShowBattery: Boolean = true,
+    val clockSize: ClockSizeOption = ClockSizeOption.STANDARD,
+    val cameraIslandMode: CameraIslandMode = CameraIslandMode.AUTO,
+    val sunriseAlarmEnabled: Boolean = false,
+    val sunriseLeadMinutes: Int = 10
+) {
+    val ledCalibration: LedColorCalibration
+        get() = LedColorCalibration(
+            gamma = ledGamma,
+            redGain = ledRedGain,
+            greenGain = ledGreenGain,
+            blueGain = ledBlueGain
+        )
+}
 
 data class PermissionStatusSnapshot(
     val hasPostNotifications: Boolean = false,
@@ -103,7 +158,31 @@ data class PermissionStatusSnapshot(
     val hasNotificationListenerAccess: Boolean = false,
     val hasCoarseLocation: Boolean = false,
     val hasBlePermissions: Boolean = false,
-    val hasInstallUnknownApps: Boolean = false
+    val hasInstallUnknownApps: Boolean = false,
+    val hasRecordAudio: Boolean = false,
+    val hasExactAlarmPermission: Boolean = false,
+    val isIgnoringBatteryOptimizations: Boolean = false
+)
+
+data class DockDiagnosticsState(
+    val isServiceRunning: Boolean = false,
+    val isCharging: Boolean = false,
+    val isLandscape: Boolean = false,
+    val lastChargerEvent: String = "Sin eventos aún"
+)
+
+data class GeneralTimerState(
+    val selectedMinutes: Int = 10,
+    val totalSeconds: Int = 600,
+    val remainingSeconds: Int = 600,
+    val isRunning: Boolean = false,
+    val isPaused: Boolean = false,
+    val isFinished: Boolean = false
+)
+
+data class BatteryStatus(
+    val levelPercent: Int = 100,
+    val isCharging: Boolean = false
 )
 
 enum class WeatherCondition {

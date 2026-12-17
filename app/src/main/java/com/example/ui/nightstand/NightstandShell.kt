@@ -1,7 +1,6 @@
 package com.example.ui.nightstand
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,6 +21,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,10 +32,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.model.AmbientLightMode
+import com.example.model.BatteryStatus
 import com.example.model.BleConnectionState
 import com.example.model.BleDiscoveredDevice
-import com.example.model.BurnInMode
+import com.example.model.BuroSettings
 import com.example.model.DuoCardType
+import com.example.model.GeneralTimerState
 import com.example.model.LedEffectSpeed
 import com.example.model.LedEffectType
 import com.example.model.LyricsState
@@ -44,10 +47,13 @@ import com.example.model.NightstandPage
 import com.example.model.WeatherData
 import com.example.ui.components.AmbientLightOverlay
 import com.example.ui.components.AntiBurnInOverlay
+import com.example.ui.components.CameraIslandOverlay
 import com.example.ui.components.DynamicSkyBackground
 import com.example.ui.components.calculateBurnInOffset
+import com.example.ui.components.deriveMusicAccentColor
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroNightRed
+import kotlinx.coroutines.launch
 
 @Composable
 fun NightstandShell(
@@ -55,18 +61,20 @@ fun NightstandShell(
     formattedDate: String,
     minuteOfDay: Int,
     minuteTick: Long,
-    burnInMode: BurnInMode,
+    settings: BuroSettings,
     ambientMode: AmbientLightMode,
+    isTemporarilyBright: Boolean,
+    burnInTestVisible: Boolean,
     activeDuoCard: DuoCardType,
     weather: WeatherData,
     music: MusicTrackState,
     lyricsState: LyricsState,
     showLyricsView: Boolean,
+    musicLaunchError: String?,
     nextAlarm: NextAlarmInfo,
+    batteryStatus: BatteryStatus,
+    generalTimer: GeneralTimerState,
     isLedOn: Boolean,
-    ledColorArgb: Int,
-    ledSecondaryColorArgb: Int,
-    ledBrightness: Float,
     ledTimerRemainingSec: Int?,
     activeLedEffect: LedEffectType,
     ledEffectSpeed: LedEffectSpeed,
@@ -77,23 +85,32 @@ fun NightstandShell(
     bleLastError: String?,
     hasBlePermissions: Boolean,
     requiredBlePermissions: Array<String>,
+    hasRecordAudioPermission: Boolean,
+    musicReactorStatus: String,
+    onRefreshPermissions: () -> Unit,
     onUserInteraction: () -> Unit,
     onWakeFromSleep: () -> Unit,
-    onOpenSetupLongPress: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSelectDuoCard: (DuoCardType) -> Unit,
     onToggleMusicPlayPause: () -> Unit,
     onNextTrack: () -> Unit,
     onPreviousTrack: () -> Unit,
     onToggleLyricsView: () -> Unit,
+    onOpenMusicApp: () -> Unit,
     onOpenClockApp: () -> Unit,
     onToggleLedPower: () -> Unit,
-    onChangeLedColorAndBrightness: (Int, Float) -> Unit,
+    onChangeLedColorAndBrightness: (Int, Float, Boolean) -> Unit,
     onSelectLedSecondaryColor: (Int) -> Unit,
     onSelectLedTimer: (Int?) -> Unit,
     onStartLedEffect: (LedEffectType) -> Unit,
     onStopLedEffect: () -> Unit,
     onSelectLedEffectSpeed: (LedEffectSpeed) -> Unit,
     onSelectSleepTimer: (Int?) -> Unit,
+    onSetGeneralTimerMinutes: (Int) -> Unit,
+    onStartOrResumeGeneralTimer: () -> Unit,
+    onPauseGeneralTimer: () -> Unit,
+    onCancelGeneralTimer: () -> Unit,
+    onDismissGeneralTimerFinish: () -> Unit,
     onScanBle: () -> Unit,
     onDisconnectBle: () -> Unit,
     onConnectBleDevice: (String, String) -> Unit,
@@ -101,7 +118,19 @@ fun NightstandShell(
 ) {
     val pages = NightstandPage.entries
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pages.size })
-    val burnInOffset = calculateBurnInOffset(minuteTick, burnInMode)
+    val scope = rememberCoroutineScope()
+    val burnInOffset = calculateBurnInOffset(minuteTick, settings.burnInMode)
+
+    val onLightsPage = pagerState.currentPage == NightstandPage.LIGHTS.ordinal
+    val suppressRedTint = isTemporarilyBright || onLightsPage
+    val effectiveUiAmbient = if (ambientMode == AmbientLightMode.NIGHT && suppressRedTint) {
+        AmbientLightMode.NORMAL
+    } else {
+        ambientMode
+    }
+    val islandMusicAccent = remember(music.albumArt, effectiveUiAmbient) {
+        deriveMusicAccentColor(music.albumArt, effectiveUiAmbient)
+    }
 
     LaunchedEffect(pagerState.currentPage) {
         onUserInteraction()
@@ -125,7 +154,7 @@ fun NightstandShell(
         // 1. Dynamic time-of-day sky canvas
         DynamicSkyBackground(
             minuteOfDay = minuteOfDay,
-            ambientMode = ambientMode
+            ambientMode = effectiveUiAmbient
         )
 
         // 2. Main 4-screen horizontal pager with subtle minute-based anti-burn-in offset
@@ -146,34 +175,45 @@ fun NightstandShell(
                         formattedTime = formattedTime,
                         formattedDate = formattedDate,
                         activeCard = activeDuoCard,
-                        ambientMode = ambientMode,
+                        ambientMode = effectiveUiAmbient,
                         weather = weather,
                         music = music,
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
+                        musicLaunchError = musicLaunchError,
                         nextAlarm = nextAlarm,
                         isLedOn = isLedOn,
-                        ledColorArgb = ledColorArgb,
+                        ledColorArgb = settings.ledColorArgb,
+                        ledBrightness = settings.ledBrightness,
                         activeLedEffect = activeLedEffect,
                         ledTimerRemainingSec = ledTimerRemainingSec,
                         sleepTimerRemainingSec = sleepTimerRemainingSec,
+                        generalTimer = generalTimer,
                         onSelectCard = onSelectDuoCard,
                         onToggleMusicPlayPause = onToggleMusicPlayPause,
                         onPreviousTrack = onPreviousTrack,
                         onNextTrack = onNextTrack,
                         onToggleLyricsView = onToggleLyricsView,
+                        onOpenMusicApp = onOpenMusicApp,
                         onOpenClockApp = onOpenClockApp,
                         onToggleLedPower = onToggleLedPower,
+                        onChangeLedColorAndBrightness = onChangeLedColorAndBrightness,
+                        onSelectLedTimer = onSelectLedTimer,
                         onSelectSleepTimer = onSelectSleepTimer,
-                        onOpenSetup = onOpenSetupLongPress
+                        onSetGeneralTimerMinutes = onSetGeneralTimerMinutes,
+                        onStartOrResumeGeneralTimer = onStartOrResumeGeneralTimer,
+                        onPauseGeneralTimer = onPauseGeneralTimer,
+                        onCancelGeneralTimer = onCancelGeneralTimer
                     )
 
                     NightstandPage.MUSIC -> MusicScreen(
                         music = music,
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
-                        ambientMode = ambientMode,
+                        musicLaunchError = musicLaunchError,
+                        ambientMode = effectiveUiAmbient,
                         onToggleLyricsView = onToggleLyricsView,
+                        onOpenMusicApp = onOpenMusicApp,
                         onPrevious = onPreviousTrack,
                         onTogglePlayPause = onToggleMusicPlayPause,
                         onNext = onNextTrack
@@ -182,16 +222,29 @@ fun NightstandShell(
                     NightstandPage.CLOCK -> ClockScreen(
                         formattedTime = formattedTime,
                         formattedDate = formattedDate,
-                        ambientMode = ambientMode,
-                        onOpenSetup = onOpenSetupLongPress
+                        ambientMode = effectiveUiAmbient,
+                        showDate = settings.clockShowDate,
+                        showAlarm = settings.clockShowAlarm,
+                        showMiniWeather = settings.clockShowMiniWeather,
+                        showBattery = settings.clockShowBattery,
+                        clockSize = settings.clockSize,
+                        nextAlarm = nextAlarm,
+                        weather = weather,
+                        batteryStatus = batteryStatus,
+                        generalTimer = generalTimer,
+                        onOpenClockApp = onOpenClockApp,
+                        onOpenTimerCard = {
+                            onSelectDuoCard(DuoCardType.GENERAL_TIMER)
+                            scope.launch { pagerState.animateScrollToPage(NightstandPage.DUO.ordinal) }
+                        },
+                        onDismissFinishedTimer = onDismissGeneralTimerFinish
                     )
 
                     NightstandPage.LIGHTS -> LightsScreen(
-                        ambientMode = ambientMode,
                         isLedOn = isLedOn,
-                        selectedColorArgb = ledColorArgb,
-                        secondaryColorArgb = ledSecondaryColorArgb,
-                        brightness = ledBrightness,
+                        selectedColorArgb = settings.ledColorArgb,
+                        secondaryColorArgb = settings.ledSecondaryColorArgb,
+                        brightness = settings.ledBrightness,
                         ledTimerRemainingSec = ledTimerRemainingSec,
                         activeEffect = activeLedEffect,
                         effectSpeed = ledEffectSpeed,
@@ -201,6 +254,9 @@ fun NightstandShell(
                         lastError = bleLastError,
                         hasBlePermissions = hasBlePermissions,
                         requiredBlePermissions = requiredBlePermissions,
+                        hasRecordAudioPermission = hasRecordAudioPermission,
+                        musicReactorStatus = musicReactorStatus,
+                        onRefreshPermissions = onRefreshPermissions,
                         onScanOrReconnect = onScanBle,
                         onDisconnect = onDisconnectBle,
                         onConnectDevice = onConnectBleDevice,
@@ -226,8 +282,8 @@ fun NightstandShell(
                 pages.forEachIndexed { idx, _ ->
                     val selected = pagerState.currentPage == idx
                     val dotColor = when {
-                        ambientMode == AmbientLightMode.NIGHT && selected -> BuroNightRed.copy(alpha = 0.75f)
-                        ambientMode == AmbientLightMode.NIGHT -> BuroNightRed.copy(alpha = 0.2f)
+                        effectiveUiAmbient == AmbientLightMode.NIGHT && selected -> BuroNightRed.copy(alpha = 0.75f)
+                        effectiveUiAmbient == AmbientLightMode.NIGHT -> BuroNightRed.copy(alpha = 0.2f)
                         selected -> BuroAmber.copy(alpha = 0.75f)
                         else -> Color.White.copy(alpha = 0.18f)
                     }
@@ -241,13 +297,13 @@ fun NightstandShell(
             }
 
             // Discreet corner gear button (visible yet low-contrast so it never distracts at night)
-            val gearTint = if (ambientMode == AmbientLightMode.NIGHT) {
-                BuroNightRed.copy(alpha = 0.30f)
+            val gearTint = if (effectiveUiAmbient == AmbientLightMode.NIGHT) {
+                BuroNightRed.copy(alpha = 0.34f)
             } else {
-                Color.White.copy(alpha = 0.28f)
+                Color.White.copy(alpha = 0.30f)
             }
             IconButton(
-                onClick = onOpenSetupLongPress,
+                onClick = onOpenSettings,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 6.dp, top = 4.dp)
@@ -263,15 +319,28 @@ fun NightstandShell(
             }
         }
 
-        // 3. Soft 1-2px checkerboard anti-burn-in overlay (updated once per minute)
-        AntiBurnInOverlay(
-            minuteTick = minuteTick,
-            mode = burnInMode
+        // 3. Punch-hole Camera Dynamic Island overlay
+        CameraIslandOverlay(
+            mode = settings.cameraIslandMode,
+            ambientMode = effectiveUiAmbient,
+            generalTimer = generalTimer,
+            isMusicPlaying = music.isPlaying,
+            musicAccent = islandMusicAccent,
+            batteryStatus = batteryStatus
         )
 
-        // 4. Night red tint & Sleep 0-brightness first-tap wake curtain
+        // 4. Soft 1-2px checkerboard anti-burn-in overlay (or 5s visible check pattern)
+        AntiBurnInOverlay(
+            minuteTick = minuteTick,
+            mode = settings.burnInMode,
+            testHighVisibility = burnInTestVisible
+        )
+
+        // 5. Night red tint (suppressed temporarily on tap or Lights screen) & Sleep wake curtain
         AmbientLightOverlay(
             ambientMode = ambientMode,
+            isTemporarilyBright = isTemporarilyBright,
+            suppressRedTint = onLightsPage,
             onWakeFromSleep = onWakeFromSleep
         )
     }

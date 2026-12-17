@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
 
     private var launchedViaAutoDock = false
     private var sawChargingSession = false
+    private var isInWizardMode = false
 
     private val powerAndCloseReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -45,7 +47,7 @@ class MainActivity : ComponentActivity() {
                         !viewModel.isSettingsOpen.value &&
                         launchedViaAutoDock
                     ) {
-                        finishAndRemoveTask()
+                        closeNightstandCleanly("Desconexión recibida del servicio monitor")
                     }
                 }
                 Intent.ACTION_POWER_CONNECTED -> {
@@ -59,7 +61,7 @@ class MainActivity : ComponentActivity() {
                         !viewModel.isSettingsOpen.value &&
                         (launchedViaAutoDock || sawChargingSession)
                     ) {
-                        finishAndRemoveTask()
+                        closeNightstandCleanly("Cargador desconectado")
                     }
                 }
             }
@@ -70,9 +72,9 @@ class MainActivity : ComponentActivity() {
         AppDiagnosticLogger.init(applicationContext)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        configureImmersiveNightstandWindow()
         launchedViaAutoDock = intent?.getBooleanExtra(DockMonitorService.EXTRA_AUTO_DOCKED, false) == true
         sawChargingSession = isCurrentlyCharging()
+        configureImmersiveNightstandWindow(allowOverLockScreen = launchedViaAutoDock)
 
         val filter = IntentFilter().apply {
             addAction(DockMonitorService.ACTION_CLOSE_BURO)
@@ -94,8 +96,12 @@ class MainActivity : ComponentActivity() {
                 val settings by viewModel.settings.collectAsStateWithLifecycle()
                 val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
                 val setupStepIndex by viewModel.setupStepIndex.collectAsStateWithLifecycle()
+                val selectedSettingsTab by viewModel.selectedSettingsTab.collectAsStateWithLifecycle()
                 val permissionSnapshot by viewModel.permissionSnapshot.collectAsStateWithLifecycle()
+                val dockDiagnostics by viewModel.dockDiagnostics.collectAsStateWithLifecycle()
                 val ambientMode by viewModel.ambientMode.collectAsStateWithLifecycle()
+                val isTemporarilyBright by viewModel.isTemporarilyBright.collectAsStateWithLifecycle()
+                val burnInTestVisible by viewModel.burnInTestVisible.collectAsStateWithLifecycle()
                 val currentLux by viewModel.currentLux.collectAsStateWithLifecycle()
                 val hasLightSensor by viewModel.hasLightSensor.collectAsStateWithLifecycle()
                 val formattedTime by viewModel.formattedTime.collectAsStateWithLifecycle()
@@ -108,11 +114,15 @@ class MainActivity : ComponentActivity() {
                 val music by viewModel.musicState.collectAsStateWithLifecycle()
                 val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
                 val showLyricsView by viewModel.showLyricsView.collectAsStateWithLifecycle()
+                val musicLaunchError by viewModel.musicLaunchError.collectAsStateWithLifecycle()
                 val nextAlarm by viewModel.nextAlarm.collectAsStateWithLifecycle()
+                val batteryStatus by viewModel.batteryStatus.collectAsStateWithLifecycle()
+                val generalTimer by viewModel.generalTimer.collectAsStateWithLifecycle()
                 val ledTimerSec by viewModel.ledOffTimerRemainingSec.collectAsStateWithLifecycle()
                 val sleepTimerSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
                 val activeLedEffect by viewModel.activeLedEffect.collectAsStateWithLifecycle()
                 val ledEffectSpeed by viewModel.ledEffectSpeed.collectAsStateWithLifecycle()
+                val musicReactorStatus by viewModel.musicReactorStatus.collectAsStateWithLifecycle()
                 val otaStatus by viewModel.otaStatus.collectAsStateWithLifecycle()
                 val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
                 val lastCrashSummary by viewModel.lastCrashSummary.collectAsStateWithLifecycle()
@@ -129,6 +139,7 @@ class MainActivity : ComponentActivity() {
                 val hasCompletedLedTest by viewModel.bleController.hasCompletedMinimalTest.collectAsStateWithLifecycle()
 
                 val showWizard = !settings.isSetupCompleted || isSettingsOpen
+                isInWizardMode = showWizard
 
                 // Force Portrait for setup/settings and Sensor Landscape for Nightstand mode
                 LaunchedEffect(showWizard) {
@@ -142,21 +153,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Adjust physical window screen brightness by ambient light mode
-                LaunchedEffect(ambientMode, showWizard) {
-                    applyWindowBrightness(if (showWizard) AmbientLightMode.NORMAL else ambientMode)
+                // Adjust physical window brightness by ambient light mode & temporary interaction lift
+                LaunchedEffect(ambientMode, isTemporarilyBright, showWizard) {
+                    applyWindowBrightness(
+                        mode = if (showWizard) AmbientLightMode.NORMAL else ambientMode,
+                        isTemporarilyBright = isTemporarilyBright
+                    )
                 }
 
                 if (showWizard) {
                     SetupWizardScreen(
                         settings = settings,
                         stepIndex = setupStepIndex,
+                        selectedSettingsTab = selectedSettingsTab,
                         permissions = permissionSnapshot,
+                        dockDiagnostics = dockDiagnostics,
                         hasLightSensor = hasLightSensor,
                         currentLux = currentLux,
                         weather = weather,
                         isWeatherLoading = isWeatherLoading,
                         music = music,
+                        musicReactorStatus = musicReactorStatus,
                         nextAlarm = nextAlarm,
                         bleConnectionState = bleConnState,
                         bleDevices = bleDevices,
@@ -171,14 +188,21 @@ class MainActivity : ComponentActivity() {
                         diagnosticLogs = diagnosticLogs,
                         lastCrashSummary = lastCrashSummary,
                         onSelectStepIndex = viewModel::setSetupStepIndex,
+                        onSelectSettingsTab = viewModel::selectSettingsTab,
                         onRefreshPermissions = viewModel::refreshPermissionStates,
                         onToggleAutoDock = viewModel::setAutoDockEnabled,
                         onSkipAutoDock = viewModel::skipAutoDockForNow,
                         onOpenOverlaySettings = viewModel::openOverlayPermissionSettings,
                         onOpenDreamSettings = viewModel::openDreamSettings,
+                        onOpenBatteryOptimizationSettings = viewModel::openBatteryOptimizationSettings,
                         onOpenAppDetailsSettings = viewModel::openAppDetailsSettings,
                         onSelectBurnInMode = viewModel::setBurnInMode,
+                        onTriggerBurnInTest = viewModel::triggerVisibleBurnInTest,
+                        onUpdateClockCustomization = viewModel::setClockCustomization,
+                        onSelectCameraIslandMode = viewModel::setCameraIslandMode,
                         onSelectLightSpeed = viewModel::setLightResponseSpeed,
+                        onSetCustomNightLuxThreshold = viewModel::setCustomNightLuxThreshold,
+                        onSetNightReturnDelaySec = viewModel::setNightReturnDelaySec,
                         onSelectSleepTimeout = viewModel::setSleepTimeoutMinutes,
                         onOpenNotificationListenerSettings = viewModel::openNotificationAccessSettings,
                         onRefreshMediaSession = viewModel::refreshMediaSession,
@@ -186,14 +210,21 @@ class MainActivity : ComponentActivity() {
                         onSetSkippedMusicWeather = viewModel::setSkippedMusicWeather,
                         onOpenSystemClock = viewModel::openSystemClock,
                         onRefreshAlarm = viewModel::refreshAlarm,
+                        onOpenExactAlarmSettings = viewModel::openExactAlarmSettings,
+                        onUpdateSunriseAlarm = viewModel::setSunriseAlarmSettings,
                         onSetSkippedAlarm = viewModel::setSkippedAlarm,
                         onScanBle = viewModel::scanAndPairLed,
+                        onDisconnectBle = viewModel::disconnectBleManually,
                         onConnectBleDevice = viewModel::connectLedDevice,
                         onSelectBleWriteChar = viewModel::selectLedWriteCharacteristic,
                         onSelectBleProtocol = viewModel::selectLedProtocol,
                         onTestLedPower = viewModel::sendLedPower,
                         onTestLedWarmColor = {
                             viewModel.setLedColorAndBrightness(0xFFFF9838.toInt(), 0.85f)
+                        },
+                        onUpdateLedCalibration = viewModel::setLedCalibration,
+                        onTestCalibrationColor = { argb ->
+                            viewModel.setLedColorAndBrightness(argb, settings.ledBrightness)
                         },
                         onSetSkippedBle = viewModel::setSkippedBle,
                         onOpenInstallUnknownAppsSettings = viewModel::openInstallUnknownAppsSettings,
@@ -211,18 +242,20 @@ class MainActivity : ComponentActivity() {
                         formattedDate = formattedDate,
                         minuteOfDay = minuteOfDay,
                         minuteTick = minuteTick,
-                        burnInMode = settings.burnInMode,
+                        settings = settings,
                         ambientMode = ambientMode,
+                        isTemporarilyBright = isTemporarilyBright,
+                        burnInTestVisible = burnInTestVisible,
                         activeDuoCard = activeDuoCard,
                         weather = weather,
                         music = music,
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
+                        musicLaunchError = musicLaunchError,
                         nextAlarm = nextAlarm,
+                        batteryStatus = batteryStatus,
+                        generalTimer = generalTimer,
                         isLedOn = isLedPowerOn,
-                        ledColorArgb = settings.ledColorArgb,
-                        ledSecondaryColorArgb = settings.ledSecondaryColorArgb,
-                        ledBrightness = settings.ledBrightness,
                         ledTimerRemainingSec = ledTimerSec,
                         activeLedEffect = activeLedEffect,
                         ledEffectSpeed = ledEffectSpeed,
@@ -233,14 +266,18 @@ class MainActivity : ComponentActivity() {
                         bleLastError = bleLastError,
                         hasBlePermissions = permissionSnapshot.hasBlePermissions,
                         requiredBlePermissions = viewModel.bleController.requiredPermissions(),
+                        hasRecordAudioPermission = permissionSnapshot.hasRecordAudio,
+                        musicReactorStatus = musicReactorStatus,
+                        onRefreshPermissions = viewModel::refreshPermissionStates,
                         onUserInteraction = viewModel::registerUserInteraction,
                         onWakeFromSleep = { viewModel.wakeFromSleep() },
-                        onOpenSetupLongPress = viewModel::openSetupWizard,
+                        onOpenSettings = { viewModel.openSetupWizard() },
                         onSelectDuoCard = viewModel::selectActiveDuoCard,
                         onToggleMusicPlayPause = viewModel::togglePlayPause,
                         onNextTrack = viewModel::skipNext,
                         onPreviousTrack = viewModel::skipPrevious,
                         onToggleLyricsView = viewModel::toggleLyricsView,
+                        onOpenMusicApp = viewModel::openActiveMediaApp,
                         onOpenClockApp = viewModel::openSystemClock,
                         onToggleLedPower = viewModel::toggleLedPower,
                         onChangeLedColorAndBrightness = viewModel::setLedColorAndBrightness,
@@ -250,8 +287,13 @@ class MainActivity : ComponentActivity() {
                         onStopLedEffect = viewModel::stopLedEffect,
                         onSelectLedEffectSpeed = viewModel::setLedEffectSpeed,
                         onSelectSleepTimer = viewModel::startSleepTimer,
+                        onSetGeneralTimerMinutes = viewModel::setGeneralTimerMinutes,
+                        onStartOrResumeGeneralTimer = viewModel::startOrResumeGeneralTimer,
+                        onPauseGeneralTimer = viewModel::pauseGeneralTimer,
+                        onCancelGeneralTimer = viewModel::cancelGeneralTimer,
+                        onDismissGeneralTimerFinish = viewModel::dismissGeneralTimerFinish,
                         onScanBle = viewModel::scanAndPairLed,
-                        onDisconnectBle = { viewModel.bleController.disconnect() },
+                        onDisconnectBle = viewModel::disconnectBleManually,
                         onConnectBleDevice = viewModel::connectLedDevice
                     )
                 }
@@ -265,6 +307,42 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(DockMonitorService.EXTRA_AUTO_DOCKED, false)) {
             launchedViaAutoDock = true
             sawChargingSession = true
+            configureImmersiveNightstandWindow(allowOverLockScreen = true)
+        }
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (isInMultiWindowMode && !isFinishing) {
+            AppDiagnosticLogger.logInfo(
+                "Ventana",
+                "Ventana flotante/dividida detectada (${newConfig.screenWidthDp}x${newConfig.screenHeightDp}dp); restaurando pantalla completa."
+            )
+            relaunchFullscreenIfNeeded()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode && !isFinishing) {
+            AppDiagnosticLogger.logInfo("Ventana", "Modo PiP detectado; restaurando pantalla completa.")
+            relaunchFullscreenIfNeeded()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!isInWizardMode &&
+            !isFinishing &&
+            (isInMultiWindowMode || newConfig.screenWidthDp < 440)
+        ) {
+            AppDiagnosticLogger.logInfo(
+                "Ventana",
+                "Tamaño compacto anómalo en modo buró (${newConfig.screenWidthDp}x${newConfig.screenHeightDp}dp)."
+            )
+            if (isInMultiWindowMode) {
+                relaunchFullscreenIfNeeded()
+            }
         }
     }
 
@@ -288,20 +366,63 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun configureImmersiveNightstandWindow() {
+    private fun relaunchFullscreenIfNeeded() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        }
+        runCatching { startActivity(intent) }
+    }
+
+    private fun closeNightstandCleanly(reason: String) {
+        AppDiagnosticLogger.logInfo("MainActivity", "Cerrando modo buró: $reason")
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(false)
+            setTurnScreenOn(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.clearFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
+        finishAndRemoveTask()
+    }
+
+    private fun configureImmersiveNightstandWindow(allowOverLockScreen: Boolean) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (allowOverLockScreen) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            }
+        }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
-    private fun applyWindowBrightness(mode: AmbientLightMode) {
+    private fun applyWindowBrightness(
+        mode: AmbientLightMode,
+        isTemporarilyBright: Boolean
+    ) {
         val attrs = window.attributes
-        attrs.screenBrightness = when (mode) {
-            AmbientLightMode.NORMAL -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-            AmbientLightMode.NIGHT -> 0.04f
-            AmbientLightMode.SLEEP -> 0.005f
+        attrs.screenBrightness = when {
+            mode == AmbientLightMode.NORMAL -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            mode == AmbientLightMode.NIGHT && isTemporarilyBright -> 0.26f
+            mode == AmbientLightMode.NIGHT -> 0.04f
+            else -> 0.005f
         }
         window.attributes = attrs
     }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,10 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,7 +36,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,17 +45,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.model.AmbientLightMode
 import com.example.model.LyricsState
 import com.example.model.MusicTrackState
 import com.example.ui.components.EqWaveform
+import com.example.ui.components.InstagramLyricsView
 import com.example.ui.components.deriveMusicAccentColor
-import com.example.ui.components.findActiveLyricIndex
+import com.example.ui.components.formatDurationPair
 import com.example.ui.theme.BuroCardBorder
+import com.example.ui.theme.BuroError
 import com.example.ui.theme.BuroIvory
 import com.example.ui.theme.BuroMuted
 import com.example.ui.theme.BuroNightRed
@@ -70,8 +66,10 @@ fun MusicScreen(
     music: MusicTrackState,
     lyricsState: LyricsState,
     showLyricsView: Boolean,
+    musicLaunchError: String?,
     ambientMode: AmbientLightMode,
     onToggleLyricsView: () -> Unit,
+    onOpenMusicApp: () -> Unit,
     onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -89,7 +87,7 @@ fun MusicScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp, vertical = 20.dp)
+            .padding(start = 52.dp, end = 32.dp, top = 18.dp, bottom = 22.dp)
     ) {
         val isWide = maxWidth >= 500.dp
 
@@ -97,28 +95,36 @@ fun MusicScreen(
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(28.dp)
+                horizontalArrangement = Arrangement.spacedBy(26.dp)
             ) {
                 AlbumArtPanel(
                     music = music,
                     accent = accent,
+                    onClick = onOpenMusicApp,
                     modifier = Modifier
                         .fillMaxHeight(0.76f)
                         .aspectRatio(1f)
+                        .testTag("music_album_art_button")
                 )
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(0.84f),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .fillMaxHeight(0.88f),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
+                                .clickable(onClick = onOpenMusicApp)
+                        ) {
                             Text(
                                 text = music.title,
                                 style = MaterialTheme.typography.headlineLarge,
@@ -127,10 +133,10 @@ fun MusicScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("music_title")
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = music.artist,
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = secondaryText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -138,7 +144,6 @@ fun MusicScreen(
                             )
                         }
 
-                        // Small toggle button between visualizer/EQ and lyrics
                         Surface(
                             onClick = onToggleLyricsView,
                             shape = RoundedCornerShape(14.dp),
@@ -172,37 +177,56 @@ fun MusicScreen(
                         }
                     }
 
-                    if (showLyricsView) {
-                        LyricsPane(
-                            lyricsState = lyricsState,
-                            positionMs = music.positionMs,
-                            primaryText = primaryText,
-                            secondaryText = secondaryText,
-                            accent = accent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .padding(vertical = 8.dp)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
+                    // Balanced central panel: full-width Instagram-style lyrics or centered EQ
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(vertical = 8.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .border(1.dp, BuroCardBorder, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (showLyricsView) {
+                            InstagramLyricsView(
+                                lyricsState = lyricsState,
+                                positionMs = music.positionMs,
+                                durationMs = music.durationMs,
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                accent = accent,
+                                compact = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
                             EqWaveform(
                                 isPlaying = music.isPlaying,
                                 barColor = accent,
-                                barCount = 14,
+                                barCount = 16,
                                 modifier = Modifier
-                                    .fillMaxWidth(0.68f)
-                                    .height(22.dp)
+                                    .fillMaxWidth(0.75f)
+                                    .height(28.dp)
                             )
                         }
                     }
 
-                    Column {
+                    if (musicLaunchError != null) {
+                        Text(
+                            text = musicLaunchError,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BuroError,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Progress bar + 1:23 / 3:45 indicator centered cleanly
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         LinearProgressIndicator(
                             progress = { progress },
                             color = accent,
@@ -214,33 +238,25 @@ fun MusicScreen(
                                 .clip(RoundedCornerShape(3.dp))
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = formatMillis(music.positionMs),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = secondaryText
-                            )
-                            Text(
-                                text = formatMillis(music.durationMs),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = secondaryText
-                            )
-                        }
+                        Text(
+                            text = formatDurationPair(music.positionMs, music.durationMs),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = secondaryText,
+                            modifier = Modifier.testTag("music_duration_pair")
+                        )
                     }
 
+                    // Centered transport controls under progress bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
                             onClick = onPrevious,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(54.dp)
+                                .size(52.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.06f))
                                 .testTag("music_prev_button")
@@ -257,7 +273,7 @@ fun MusicScreen(
                             onClick = onTogglePlayPause,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(62.dp)
+                                .size(60.dp)
                                 .clip(CircleShape)
                                 .background(accent.copy(alpha = 0.24f))
                                 .border(1.dp, accent.copy(alpha = 0.6f), CircleShape)
@@ -275,7 +291,7 @@ fun MusicScreen(
                             onClick = onNext,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(54.dp)
+                                .size(52.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.06f))
                                 .testTag("music_next_button")
@@ -299,7 +315,8 @@ fun MusicScreen(
                 AlbumArtPanel(
                     music = music,
                     accent = accent,
-                    modifier = Modifier.size(164.dp)
+                    onClick = onOpenMusicApp,
+                    modifier = Modifier.size(156.dp)
                 )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -316,30 +333,45 @@ fun MusicScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        text = formatDurationPair(music.positionMs, music.durationMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = secondaryText
+                    )
                 }
-                if (showLyricsView) {
-                    LyricsPane(
-                        lyricsState = lyricsState,
-                        positionMs = music.positionMs,
-                        primaryText = primaryText,
-                        secondaryText = secondaryText,
-                        accent = accent,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(100.dp)
-                    )
-                } else {
-                    EqWaveform(
-                        isPlaying = music.isPlaying,
-                        barColor = accent,
-                        barCount = 12,
-                        modifier = Modifier
-                            .fillMaxWidth(0.65f)
-                            .height(20.dp)
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (showLyricsView) {
+                        InstagramLyricsView(
+                            lyricsState = lyricsState,
+                            positionMs = music.positionMs,
+                            durationMs = music.durationMs,
+                            primaryText = primaryText,
+                            secondaryText = secondaryText,
+                            accent = accent,
+                            compact = true,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        EqWaveform(
+                            isPlaying = music.isPlaying,
+                            barColor = accent,
+                            barCount = 12,
+                            modifier = Modifier
+                                .fillMaxWidth(0.65f)
+                                .height(20.dp)
+                        )
+                    }
                 }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onPrevious, modifier = Modifier.size(50.dp)) {
@@ -368,96 +400,10 @@ fun MusicScreen(
 }
 
 @Composable
-private fun LyricsPane(
-    lyricsState: LyricsState,
-    positionMs: Long,
-    primaryText: Color,
-    secondaryText: Color,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    val listState = rememberLazyListState()
-    val activeIdx = remember(lyricsState.syncedLines, positionMs) {
-        findActiveLyricIndex(lyricsState.syncedLines, positionMs)
-    }
-
-    LaunchedEffect(activeIdx) {
-        if (activeIdx >= 0 && activeIdx < lyricsState.syncedLines.size) {
-            listState.animateScrollToItem((activeIdx - 1).coerceAtLeast(0))
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.04f))
-            .border(1.dp, BuroCardBorder, RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        when {
-            lyricsState.isLoading -> {
-                Text(
-                    text = "Buscando letra en LRCLIB…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = secondaryText,
-                    maxLines = 1
-                )
-            }
-
-            lyricsState.syncedLines.isNotEmpty() -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    itemsIndexed(lyricsState.syncedLines) { idx, line ->
-                        val isCurrent = idx == activeIdx
-                        Text(
-                            text = line.text,
-                            fontSize = if (isCurrent) 17.sp else 14.sp,
-                            lineHeight = 22.sp,
-                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isCurrent) primaryText else secondaryText.copy(alpha = 0.72f)
-                        )
-                    }
-                }
-            }
-
-            lyricsState.plainLines.isNotEmpty() -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    itemsIndexed(lyricsState.plainLines) { _, line ->
-                        Text(
-                            text = line,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            color = primaryText.copy(alpha = 0.88f)
-                        )
-                    }
-                }
-            }
-
-            else -> {
-                Text(
-                    text = lyricsState.statusMessage ?: "Sin letra disponible para esta canción.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = secondaryText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("music_no_lyrics_line")
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun AlbumArtPanel(
     music: MusicTrackState,
     accent: Color,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(26.dp)
@@ -466,7 +412,8 @@ private fun AlbumArtPanel(
         modifier = modifier
             .clip(shape)
             .background(BuroSurfaceElevated)
-            .border(1.dp, BuroCardBorder, shape),
+            .border(1.dp, BuroCardBorder, shape)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         if (bmp != null) {
@@ -479,17 +426,10 @@ private fun AlbumArtPanel(
         } else {
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
-                contentDescription = "Sin carátula",
+                contentDescription = "Abrir reproductor",
                 tint = accent.copy(alpha = 0.85f),
                 modifier = Modifier.size(72.dp)
             )
         }
     }
-}
-
-private fun formatMillis(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val mins = totalSec / 60L
-    val secs = totalSec % 60L
-    return "%d:%02d".format(mins, secs)
 }

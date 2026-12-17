@@ -1,6 +1,7 @@
 package com.example.service
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,26 +17,29 @@ import android.content.res.Configuration
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.AlarmRepository
 import com.example.data.AppDiagnosticLogger
 import com.example.data.SettingsRepository
+import com.example.model.DockDiagnosticsState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/**
- * Servicio ligero (foregroundServiceType="specialUse") que vigila el estado de carga
- * y orientación horizontal para abrir Buró automáticamente al colocar el teléfono en el
- * buró (si tiene permiso de superposición) y cerrarlo al desconectar el cargador.
- * Nunca lanza excepciones fatales si faltan permisos o el sistema bloquea el servicio.
- */
 class DockMonitorService : Service() {
 
     companion object {
@@ -43,6 +47,15 @@ class DockMonitorService : Service() {
         const val NOTIFICATION_ID = 701
         const val EXTRA_AUTO_DOCKED = "extra_auto_docked"
         const val ACTION_CLOSE_BURO = "com.example.ACTION_CLOSE_BURO"
+
+        private val _diagnostics = MutableStateFlow(DockDiagnosticsState())
+        val diagnostics: StateFlow<DockDiagnosticsState> = _diagnostics.asStateFlow()
+
+        fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+            return runCatching { pm.isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(false)
+        }
 
         fun canStartForegroundService(context: Context): Boolean {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -89,6 +102,8 @@ class DockMonitorService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var settingsRepository: SettingsRepository
+    private lateinit var alarmRepository: AlarmRepository
+    private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     private var wasCharging = false
     private var lastAutoLaunched = false
@@ -97,17 +112,31 @@ class DockMonitorService : Service() {
     private val dockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_POWER_CONNECTED,
-                Intent.ACTION_POWER_DISCONNECTED,
+                Intent.ACTION_POWER_CONNECTED -> {
+                    recordEvent("Cargador conectado")
+                    evaluateDockState()
+                }
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    recordEvent("Cargador desconectado")
+                    evaluateDockState()
+                }
                 Intent.ACTION_BATTERY_CHANGED,
                 Intent.ACTION_CONFIGURATION_CHANGED -> evaluateDockState()
+                AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED -> {
+                    scope.launch {
+                        val s = runCatching { settingsRepository.settingsFlow.first() }.getOrNull() ?: return@launch
+                        alarmRepository.syncSunriseSchedule(s.sunriseAlarmEnabled, s.sunriseLeadMinutes)
+                    }
+                }
             }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        AppDiagnosticLogger.init(applicationContext)
         settingsRepository = SettingsRepository(applicationContext)
+        alarmRepository = AlarmRepository(applicationContext)
         createChannel()
 
         val startedOk = runCatching {
@@ -131,16 +160,19 @@ class DockMonitorService : Service() {
         }.getOrDefault(false)
 
         if (!startedOk) {
+            _diagnostics.value = _diagnostics.value.copy(isServiceRunning = false)
             stopSelf()
             return
         }
         foregroundStarted = true
+        _diagnostics.value = _diagnostics.value.copy(isServiceRunning = true)
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+            addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -169,6 +201,7 @@ class DockMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        _diagnostics.value = _diagnostics.value.copy(isServiceRunning = false)
         runCatching { unregisterReceiver(dockReceiver) }
         scope.cancel()
         super.onDestroy()
@@ -176,9 +209,20 @@ class DockMonitorService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun recordEvent(msg: String) {
+        val label = "${timeFmt.format(Date())} · $msg"
+        _diagnostics.value = _diagnostics.value.copy(lastChargerEvent = label)
+        AppDiagnosticLogger.logInfo("Activación", msg)
+    }
+
     private fun evaluateDockState() {
         val isCharging = isDeviceCharging()
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        _diagnostics.value = _diagnostics.value.copy(
+            isServiceRunning = foregroundStarted,
+            isCharging = isCharging,
+            isLandscape = isLandscape
+        )
 
         scope.launch {
             val settings = runCatching { settingsRepository.settingsFlow.first() }.getOrNull()
@@ -213,7 +257,7 @@ class DockMonitorService : Service() {
                 } else {
                     AppDiagnosticLogger.logInfo(
                         "Activación automática",
-                        "Cargando en horizontal, pero falta permiso 'Mostrar sobre otras apps' (puedes usar Protector de pantalla)."
+                        "Cargando en horizontal, pero falta permiso 'Mostrar sobre otras apps'."
                     )
                 }
             } else if (!isCharging && wasCharging) {

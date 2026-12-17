@@ -2,10 +2,14 @@ package com.example
 
 import androidx.compose.ui.unit.IntOffset
 import com.example.data.LyricsRepository
+import com.example.data.calibrateAndScaleRgb
 import com.example.model.BurnInMode
+import com.example.model.LedColorCalibration
 import com.example.model.LightResponseSpeed
 import com.example.ui.components.calculateBurnInOffset
 import com.example.ui.components.findActiveLyricIndex
+import com.example.ui.components.findProportionalPlainLyricIndex
+import com.example.ui.components.formatDurationPair
 import com.example.ui.nightstand.formatRemainingMmSs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -56,5 +60,33 @@ class BuroLogicTest {
         assertEquals(0, findActiveLyricIndex(parsed, 15_000L))
         assertEquals(1, findActiveLyricIndex(parsed, 70_000L))
         assertEquals(2, findActiveLyricIndex(parsed, 95_000L))
+    }
+
+    @Test
+    fun plainLyrics_distributesProportionallyAcrossTrackDuration() {
+        val plain = listOf("Línea 1", "Línea 2", "Línea 3", "Línea 4")
+        assertEquals(0, findProportionalPlainLyricIndex(plain, 5_000L, 100_000L))
+        assertEquals(1, findProportionalPlainLyricIndex(plain, 30_000L, 100_000L))
+        assertEquals(3, findProportionalPlainLyricIndex(plain, 95_000L, 100_000L))
+    }
+
+    @Test
+    fun durationPair_formatsMinSecCleanly() {
+        assertEquals("1:23 / 3:45", formatDurationPair(83_000L, 225_000L))
+        assertEquals("0:05 / 4:00", formatDurationPair(5_000L, 240_000L))
+    }
+
+    @Test
+    fun ledCalibration_scalesBrightnessAndAppliesChannelGains() {
+        val cal = LedColorCalibration(gamma = 2.2f, redGain = 1.0f, greenGain = 0.85f, blueGain = 0.72f)
+        val (rFull, gFull, bFull) = calibrateAndScaleRgb(0xFFFFFFFF.toInt(), 1.0f, cal)
+        assertEquals(255, rFull)
+        assertTrue(gFull in 210..220)
+        assertTrue(bFull in 180..190)
+
+        val (rHalf, gHalf, bHalf) = calibrateAndScaleRgb(0xFFFFFFFF.toInt(), 0.5f, cal)
+        assertTrue(rHalf < rFull)
+        assertTrue(gHalf < gFull)
+        assertTrue(bHalf < bFull)
     }
 }
