@@ -19,8 +19,8 @@ import kotlinx.coroutines.launch
 
 class AmbientLightController(context: Context) : SensorEventListener {
 
-    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val lightSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
+    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private val lightSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -52,16 +52,24 @@ class AmbientLightController(context: Context) : SensorEventListener {
 
     fun start() {
         if (isStarted) return
-        isStarted = true
-        lightSensor?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+        val sensor = lightSensor
+        val mgr = sensorManager
+        if (sensor == null || mgr == null) {
+            AppDiagnosticLogger.logInfo("Sensor de luz", "Sensor de luz no disponible; modo Normal fijo.")
+            return
+        }
+        runCatching {
+            mgr.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+            isStarted = true
+        }.onFailure { err ->
+            AppDiagnosticLogger.logError("Sensor de luz", "Error iniciando sensor de luz", err)
         }
     }
 
     fun stop() {
         if (!isStarted) return
         isStarted = false
-        sensorManager.unregisterListener(this)
+        runCatching { sensorManager?.unregisterListener(this) }
         pendingTransitionJob?.cancel()
         sleepCountdownJob?.cancel()
     }

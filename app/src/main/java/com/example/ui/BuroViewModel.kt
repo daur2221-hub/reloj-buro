@@ -1,15 +1,24 @@
 package com.example.ui
 
+import android.Manifest
 import android.app.Application
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AlarmRepository
 import com.example.data.AmbientLightController
+import com.example.data.AppDiagnosticLogger
 import com.example.data.BleLedController
 import com.example.data.MediaSessionRepository
+import com.example.data.OtaStatus
+import com.example.data.OtaUpdateRepository
+import com.example.data.RemoteVersionInfo
 import com.example.data.SettingsRepository
 import com.example.data.WeatherRepository
 import com.example.model.AmbientLightMode
@@ -19,7 +28,9 @@ import com.example.model.BuroSettings
 import com.example.model.DuoCardType
 import com.example.model.LightResponseSpeed
 import com.example.model.NextAlarmInfo
+import com.example.model.PermissionStatusSnapshot
 import com.example.model.WeatherData
+import com.example.service.BuroDreamService
 import com.example.service.DockMonitorService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -44,12 +55,19 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     val alarmRepo = AlarmRepository(appContext)
     val mediaRepo = MediaSessionRepository(appContext)
     val bleController = BleLedController(appContext)
+    val otaRepo = OtaUpdateRepository(appContext)
 
     val settings: StateFlow<BuroSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, BuroSettings())
 
     private val _isSettingsOpen = MutableStateFlow(false)
     val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
+
+    private val _setupStepIndex = MutableStateFlow(0)
+    val setupStepIndex: StateFlow<Int> = _setupStepIndex.asStateFlow()
+
+    private val _permissionSnapshot = MutableStateFlow(PermissionStatusSnapshot())
+    val permissionSnapshot: StateFlow<PermissionStatusSnapshot> = _permissionSnapshot.asStateFlow()
 
     private val _activeDuoCard = MutableStateFlow(DuoCardType.WEATHER)
     val activeDuoCard: StateFlow<DuoCardType> = _activeDuoCard.asStateFlow()
@@ -85,13 +103,24 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private var sleepTimerJob: Job? = null
     private var hasInitializedDuoCard = false
     private var lastAutoReconnectAddress: String? = null
+    private var hasCheckedOtaThisConfigOpen = false
 
     val ambientMode: StateFlow<AmbientLightMode> = ambientLightController.ambientMode
     val currentLux: StateFlow<Float?> = ambientLightController.currentLux
     val hasLightSensor: StateFlow<Boolean> = ambientLightController.hasLightSensor
     val musicState = mediaRepo.trackState
+    val otaStatus: StateFlow<OtaStatus> = otaRepo.status
+    val diagnosticLogs: StateFlow<List<String>> = AppDiagnosticLogger.entries
+    val lastCrashSummary: StateFlow<String?> = AppDiagnosticLogger.lastCrash
 
     init {
+        AppDiagnosticLogger.init(appContext)
+        refreshPermissionStates()
+
+        viewModelScope.launch {
+            settingsRepo.repairLegacyOrCorruptStateIfNeeded()
+        }
+
         viewModelScope.launch {
             settings.collect { s ->
                 ambientLightController.updatePreferences(
@@ -103,8 +132,10 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                     _activeDuoCard.value = s.defaultDuoCard
                     hasInitializedDuoCard = true
                 }
-                if (s.isSetupCompleted && s.autoDockEnabled) {
-                    runCatching { DockMonitorService.start(appContext) }
+                if (s.isSetupCompleted && s.autoDockEnabled && !s.skippedAutoDock) {
+                    DockMonitorService.start(appContext)
+                } else if (!s.autoDockEnabled || s.skippedAutoDock) {
+                    DockMonitorService.stop(appContext)
                 }
             }
         }
@@ -140,19 +171,36 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onForegroundStarted() {
+        refreshPermissionStates()
         ambientLightController.start()
         mediaRepo.startObserving()
         refreshAlarm()
         refreshWeather(requireLive = false)
-        val savedAddr = settings.value.savedLedAddress
-        if (!savedAddr.isNullOrBlank() &&
-            lastAutoReconnectAddress != savedAddr &&
-            bleController.hasBlePermissions() &&
-            bleController.isBluetoothEnabled()
+
+        val currentSettings = settings.value
+        val savedAddr = currentSettings.savedLedAddress
+        if (currentSettings.isSetupCompleted &&
+            !currentSettings.skippedBle &&
+            !savedAddr.isNullOrBlank() &&
+            lastAutoReconnectAddress != savedAddr
         ) {
-            lastAutoReconnectAddress = savedAddr
-            bleController.connectToAddress(savedAddr, settings.value.savedLedName)
+            if (bleController.hasBlePermissions() && bleController.isBluetoothEnabled()) {
+                lastAutoReconnectAddress = savedAddr
+                bleController.connectToAddress(savedAddr, currentSettings.savedLedName)
+            } else {
+                AppDiagnosticLogger.logInfo(
+                    "Bluetooth BLE",
+                    "Reconexión automática omitida: falta permiso Bluetooth o está apagado."
+                )
+            }
         }
+    }
+
+    fun onResumed() {
+        refreshPermissionStates()
+        mediaRepo.startObserving()
+        mediaRepo.refreshSessions()
+        refreshAlarm()
     }
 
     fun onForegroundStopped() {
@@ -166,19 +214,76 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
+    fun refreshPermissionStates() {
+        val postNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+
+        val overlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            runCatching { Settings.canDrawOverlays(appContext) }.getOrDefault(false)
+
+        val dreamEnabled = isDreamServiceSelectedForBuro()
+        val notifListener = mediaRepo.hasNotificationListenerAccess()
+        val coarseLoc = weatherRepo.hasCoarseLocationPermission()
+        val blePerms = bleController.hasBlePermissions()
+        val installUnknown = otaRepo.canInstallUnknownApps()
+
+        _permissionSnapshot.value = PermissionStatusSnapshot(
+            hasPostNotifications = postNotif,
+            hasOverlayPermission = overlay,
+            isDreamServiceEnabled = dreamEnabled,
+            hasNotificationListenerAccess = notifListener,
+            hasCoarseLocation = coarseLoc,
+            hasBlePermissions = blePerms,
+            hasInstallUnknownApps = installUnknown
+        )
+    }
+
+    private fun isDreamServiceSelectedForBuro(): Boolean {
+        return runCatching {
+            val enabled = Settings.Secure.getInt(appContext.contentResolver, "screensaver_enabled", 0) == 1
+            val comp = Settings.Secure.getString(appContext.contentResolver, "screensaver_components").orEmpty()
+            val expected = ComponentName(appContext, BuroDreamService::class.java)
+            enabled && (comp.contains(expected.flattenToString()) || comp.contains(expected.flattenToShortString()))
+        }.getOrDefault(false)
+    }
+
     fun registerUserInteraction() {
         ambientLightController.registerUserInteraction()
     }
 
     fun wakeFromSleep(): Boolean = ambientLightController.wakeFromSleep()
 
+    fun setSetupStepIndex(index: Int) {
+        _setupStepIndex.value = index.coerceIn(0, 5)
+    }
+
     fun openSetupWizard() {
+        hasCheckedOtaThisConfigOpen = false
         _isSettingsOpen.value = true
+        checkOtaOnSettingsOpened()
+    }
+
+    fun checkOtaOnSettingsOpened() {
+        if (hasCheckedOtaThisConfigOpen) return
+        hasCheckedOtaThisConfigOpen = true
+        viewModelScope.launch { otaRepo.checkForUpdates() }
+    }
+
+    fun checkOtaManually() {
+        viewModelScope.launch { otaRepo.checkForUpdates() }
+    }
+
+    fun startOtaDownloadAndInstall(remote: RemoteVersionInfo) {
+        viewModelScope.launch { otaRepo.downloadAndInstall(remote) }
     }
 
     fun closeSetupWizardIfConfigured() {
         if (settings.value.isSetupCompleted) {
             _isSettingsOpen.value = false
+            hasCheckedOtaThisConfigOpen = false
         }
     }
 
@@ -187,10 +292,26 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
             settingsRepo.setSetupCompleted(true)
             _activeDuoCard.value = settings.value.defaultDuoCard
             _isSettingsOpen.value = false
-            if (settings.value.autoDockEnabled) {
-                runCatching { DockMonitorService.start(appContext) }
+            hasCheckedOtaThisConfigOpen = false
+            if (settings.value.autoDockEnabled && !settings.value.skippedAutoDock) {
+                DockMonitorService.start(appContext)
             }
         }
+    }
+
+    fun resetConfiguration() {
+        viewModelScope.launch {
+            DockMonitorService.stop(appContext)
+            bleController.disconnect()
+            _setupStepIndex.value = 0
+            settingsRepo.resetAllSettings()
+            _isSettingsOpen.value = true
+            refreshPermissionStates()
+        }
+    }
+
+    fun clearDiagnosticLogs() {
+        AppDiagnosticLogger.clear()
     }
 
     fun setDefaultDuoCard(card: DuoCardType) {
@@ -217,18 +338,58 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoDockEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepo.setAutoDockEnabled(enabled)
+            if (enabled) settingsRepo.setSkippedAutoDock(false)
             if (enabled && settings.value.isSetupCompleted) {
-                runCatching { DockMonitorService.start(appContext) }
+                DockMonitorService.start(appContext)
             } else if (!enabled) {
-                runCatching { DockMonitorService.stop(appContext) }
+                DockMonitorService.stop(appContext)
             }
         }
+    }
+
+    fun skipAutoDockForNow() {
+        viewModelScope.launch {
+            settingsRepo.setAutoDockEnabled(false)
+            settingsRepo.setSkippedAutoDock(true)
+            DockMonitorService.stop(appContext)
+            AppDiagnosticLogger.logInfo("Activación automática", "Paso omitido por el usuario; modo manual activo.")
+        }
+    }
+
+    fun setSkippedMusicWeather(skipped: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setSkippedMusicWeather(skipped)
+            if (skipped) {
+                AppDiagnosticLogger.logInfo("Música/Clima", "Paso omitido por el usuario; usando datos de ejemplo.")
+            }
+        }
+    }
+
+    fun setSkippedAlarm(skipped: Boolean) {
+        viewModelScope.launch { settingsRepo.setSkippedAlarm(skipped) }
+    }
+
+    fun setSkippedBle(skipped: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setSkippedBle(skipped)
+            if (skipped) {
+                bleController.disconnect()
+                AppDiagnosticLogger.logInfo("Bluetooth BLE", "Paso omitido por el usuario.")
+            }
+        }
+    }
+
+    fun setSkippedOtaPermission(skipped: Boolean) {
+        viewModelScope.launch { settingsRepo.setSkippedOtaPermission(skipped) }
     }
 
     fun refreshWeather(requireLive: Boolean = false) {
         viewModelScope.launch {
             _isWeatherLoading.value = true
             _weather.value = weatherRepo.fetchWeather(requireLive = requireLive)
+            _weather.value.errorMessage?.let {
+                AppDiagnosticLogger.logError("Clima", it)
+            }
             _isWeatherLoading.value = false
         }
     }
@@ -245,6 +406,57 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         mediaRepo.openNotificationAccessSettings()
     }
 
+    fun openOverlayPermissionSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${appContext.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { appContext.startActivity(intent) }
+                .onFailure { err ->
+                    AppDiagnosticLogger.logError("Activación automática", "No se pudo abrir permiso de superposición", err)
+                }
+        }
+    }
+
+    fun openDreamSettings() {
+        val dreamIntent = Intent(Settings.ACTION_DREAM_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val started = runCatching {
+            if (dreamIntent.resolveActivity(appContext.packageManager) != null) {
+                appContext.startActivity(dreamIntent)
+                true
+            } else false
+        }.getOrDefault(false)
+
+        if (!started) {
+            val displayIntent = Intent(Settings.ACTION_DISPLAY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { appContext.startActivity(displayIntent) }
+                .onFailure { err ->
+                    AppDiagnosticLogger.logError("Protector de pantalla", "No se pudo abrir ajustes de pantalla", err)
+                }
+        }
+    }
+
+    fun openInstallUnknownAppsSettings() {
+        otaRepo.openInstallUnknownAppsSettings()
+    }
+
+    fun openAppDetailsSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${appContext.packageName}")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { appContext.startActivity(intent) }
+    }
+
     fun openBluetoothSettings() {
         val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -255,6 +467,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshMediaSession() {
         mediaRepo.startObserving()
         mediaRepo.refreshSessions()
+        refreshPermissionStates()
     }
 
     fun togglePlayPause() = mediaRepo.togglePlayPause()
@@ -269,7 +482,10 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun connectLedDevice(address: String, name: String) {
         bleController.connectToAddress(address, name)
-        viewModelScope.launch { settingsRepo.saveLedDevice(address, name) }
+        viewModelScope.launch {
+            settingsRepo.saveLedDevice(address, name)
+            settingsRepo.setSkippedBle(false)
+        }
     }
 
     fun selectLedWriteCharacteristic(uuid: String) {
@@ -345,7 +561,6 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                 _sleepTimerRemainingSec.value = remaining
             }
             _sleepTimerRemainingSec.value = null
-            // Turn off BLE lights & pause system music
             bleController.sendPower(false)
             mediaRepo.pauseIfPlaying()
         }
@@ -376,7 +591,9 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun canNotifyDock(): Boolean {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            appContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
     }
 }

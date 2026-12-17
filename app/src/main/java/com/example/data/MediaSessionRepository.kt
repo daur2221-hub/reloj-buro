@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class MediaSessionRepository(private val context: Context) {
 
     private val mediaSessionManager =
-        context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
     private val listenerComponent = ComponentName(context, BuroNotificationListener::class.java)
 
     private val _trackState = MutableStateFlow(sampleTrackState(hasAccess = false))
@@ -55,48 +55,55 @@ class MediaSessionRepository(private val context: Context) {
         }
 
     fun hasNotificationListenerAccess(): Boolean {
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            "enabled_notification_listeners"
-        ) ?: return false
-        val flat = listenerComponent.flattenToString()
-        val shortFlat = listenerComponent.flattenToShortString()
-        return enabled.contains(flat) || enabled.contains(shortFlat)
+        return runCatching {
+            val enabled = Settings.Secure.getString(
+                context.contentResolver,
+                "enabled_notification_listeners"
+            ) ?: return false
+            val flat = listenerComponent.flattenToString()
+            val shortFlat = listenerComponent.flattenToShortString()
+            enabled.contains(flat) || enabled.contains(shortFlat)
+        }.getOrDefault(false)
     }
 
     fun openNotificationAccessSettings() {
         val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        runCatching { context.startActivity(intent) }
+            .onFailure { err ->
+                AppDiagnosticLogger.logError("Música", "No se pudo abrir acceso a notificaciones", err)
+            }
     }
 
     fun startObserving() {
         val hasAccess = hasNotificationListenerAccess()
         if (!hasAccess) {
-            activeController?.unregisterCallback(controllerCallback)
+            runCatching { activeController?.unregisterCallback(controllerCallback) }
             activeController = null
             _trackState.value = _trackState.value.copy(hasNotificationAccess = false)
             return
         }
         if (!isListenerRegistered) {
             runCatching {
-                mediaSessionManager.addOnActiveSessionsChangedListener(
+                mediaSessionManager?.addOnActiveSessionsChangedListener(
                     activeSessionsListener,
                     listenerComponent
                 )
                 isListenerRegistered = true
+            }.onFailure { err ->
+                AppDiagnosticLogger.logError("Música", "No se pudo registrar listener multimedia", err)
             }
         }
         refreshSessions()
     }
 
     fun stopObserving() {
-        activeController?.unregisterCallback(controllerCallback)
+        runCatching { activeController?.unregisterCallback(controllerCallback) }
         activeController = null
         if (isListenerRegistered) {
             runCatching {
-                mediaSessionManager.removeOnActiveSessionsChangedListener(activeSessionsListener)
+                mediaSessionManager?.removeOnActiveSessionsChangedListener(activeSessionsListener)
             }
             isListenerRegistered = false
         }
@@ -109,20 +116,27 @@ class MediaSessionRepository(private val context: Context) {
             return
         }
         val controllers = runCatching {
-            mediaSessionManager.getActiveSessions(listenerComponent)
+            mediaSessionManager?.getActiveSessions(listenerComponent).orEmpty()
+        }.onFailure { err ->
+            AppDiagnosticLogger.logError("Música", "Error leyendo sesiones multimedia", err)
         }.getOrElse { emptyList() }
         bindControllers(controllers)
     }
 
     private fun bindControllers(controllers: List<MediaController>) {
-        val chosen = controllers.firstOrNull {
-            it.playbackState?.state == PlaybackState.STATE_PLAYING
-        } ?: controllers.firstOrNull()
+        val chosen = runCatching {
+            controllers.firstOrNull {
+                it.playbackState?.state == PlaybackState.STATE_PLAYING
+            } ?: controllers.firstOrNull()
+        }.getOrNull()
 
         if (chosen?.sessionToken != activeController?.sessionToken) {
-            activeController?.unregisterCallback(controllerCallback)
+            runCatching { activeController?.unregisterCallback(controllerCallback) }
             activeController = chosen
-            chosen?.registerCallback(controllerCallback)
+            runCatching { chosen?.registerCallback(controllerCallback) }
+                .onFailure { err ->
+                    AppDiagnosticLogger.logError("Música", "Error al suscribirse al reproductor", err)
+                }
         }
         syncFromActiveController()
     }
@@ -140,31 +154,37 @@ class MediaSessionRepository(private val context: Context) {
             return
         }
 
-        val metadata = controller.metadata
-        val playback = controller.playbackState
-        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-            ?: "Sin título"
-        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: "Reproductor del sistema"
-        val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(1L) ?: 0L
-        val isPlaying = playback?.state == PlaybackState.STATE_PLAYING
-        val position = computeCurrentPosition(playback, duration)
+        runCatching {
+            val metadata = controller.metadata
+            val playback = controller.playbackState
+            val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                ?: "Sin título"
+            val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                ?: "Reproductor del sistema"
+            val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(1L) ?: 0L
+            val isPlaying = playback?.state == PlaybackState.STATE_PLAYING
+            val position = computeCurrentPosition(playback, duration)
 
-        _trackState.value = MusicTrackState(
-            title = title,
-            artist = artist,
-            albumArt = art,
-            isPlaying = isPlaying,
-            positionMs = position,
-            durationMs = duration,
-            isSampleData = false,
-            hasNotificationAccess = hasAccess,
-            activePackage = controller.packageName
-        )
+            _trackState.value = MusicTrackState(
+                title = title,
+                artist = artist,
+                albumArt = art,
+                isPlaying = isPlaying,
+                positionMs = position,
+                durationMs = duration,
+                isSampleData = false,
+                hasNotificationAccess = hasAccess,
+                activePackage = controller.packageName
+            )
+        }.onFailure { err ->
+            AppDiagnosticLogger.logError("Música", "Error leyendo metadatos multimedia", err)
+            activeController = null
+            _trackState.value = sampleTrackState(hasAccess = hasAccess)
+        }
     }
 
     fun tickPlaybackPosition() {

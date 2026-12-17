@@ -60,18 +60,34 @@ enum class BleProtocolVariant(val label: String) {
 }
 
 data class BuroSettings(
+    val configSchemaVersion: Int = 2,
     val isSetupCompleted: Boolean = false,
     val defaultDuoCard: DuoCardType = DuoCardType.WEATHER,
     val burnInMode: BurnInMode = BurnInMode.VERY_SOFT,
     val lightResponseSpeed: LightResponseSpeed = LightResponseSpeed.STANDARD,
     val sleepTimeoutMinutes: Int = 2,
     val autoDockEnabled: Boolean = true,
+    val skippedAutoDock: Boolean = false,
+    val skippedMusicWeather: Boolean = false,
+    val skippedAlarm: Boolean = false,
+    val skippedBle: Boolean = false,
+    val skippedOtaPermission: Boolean = false,
     val savedLedAddress: String? = null,
     val savedLedName: String? = null,
     val savedLedWriteCharUuid: String? = null,
     val ledProtocol: BleProtocolVariant = BleProtocolVariant.MOHUAN_69_96,
     val ledColorArgb: Int = 0xFFFF9838.toInt(),
     val ledBrightness: Float = 0.85f
+)
+
+data class PermissionStatusSnapshot(
+    val hasPostNotifications: Boolean = false,
+    val hasOverlayPermission: Boolean = false,
+    val isDreamServiceEnabled: Boolean = false,
+    val hasNotificationListenerAccess: Boolean = false,
+    val hasCoarseLocation: Boolean = false,
+    val hasBlePermissions: Boolean = false,
+    val hasInstallUnknownApps: Boolean = false
 )
 
 enum class WeatherCondition {

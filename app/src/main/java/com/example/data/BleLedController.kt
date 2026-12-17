@@ -261,7 +261,14 @@ class BleLedController(private val context: Context) {
         _connectionState.value = BleConnectionState.CONNECTING
         appendLog("Conectando a $resolvedName ($address)…")
 
-        activeGatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        activeGatt = runCatching {
+            device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        }.onFailure { err ->
+            val msg = "No se pudo conectar GATT: ${err.message}"
+            _lastError.value = msg
+            _connectionState.value = BleConnectionState.ERROR
+            appendLog(msg, isError = true)
+        }.getOrNull()
     }
 
     @SuppressLint("MissingPermission")
@@ -632,6 +639,9 @@ class BleLedController(private val context: Context) {
     }
 
     private fun appendLog(message: String, isError: Boolean = false) {
+        if (isError) {
+            AppDiagnosticLogger.logError("Bluetooth BLE", message)
+        }
         val entry = BleLogEntry(
             timestamp = timeFormat.format(Date()),
             message = message,

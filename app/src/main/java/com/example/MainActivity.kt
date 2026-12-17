@@ -18,6 +18,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AppDiagnosticLogger
 import com.example.model.AmbientLightMode
 import com.example.service.DockMonitorService
 import com.example.ui.BuroViewModel
@@ -37,7 +38,12 @@ class MainActivity : ComponentActivity() {
             when (intent.action) {
                 DockMonitorService.ACTION_CLOSE_BURO -> {
                     val s = viewModel.settings.value
-                    if (s.isSetupCompleted && s.autoDockEnabled && !viewModel.isSettingsOpen.value) {
+                    if (s.isSetupCompleted &&
+                        s.autoDockEnabled &&
+                        !s.skippedAutoDock &&
+                        !viewModel.isSettingsOpen.value &&
+                        launchedViaAutoDock
+                    ) {
                         finishAndRemoveTask()
                     }
                 }
@@ -48,6 +54,7 @@ class MainActivity : ComponentActivity() {
                     val s = viewModel.settings.value
                     if (s.isSetupCompleted &&
                         s.autoDockEnabled &&
+                        !s.skippedAutoDock &&
                         !viewModel.isSettingsOpen.value &&
                         (launchedViaAutoDock || sawChargingSession)
                     ) {
@@ -59,6 +66,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppDiagnosticLogger.init(applicationContext)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         configureImmersiveNightstandWindow()
@@ -70,16 +78,22 @@ class MainActivity : ComponentActivity() {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(powerAndCloseReceiver, filter, RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(powerAndCloseReceiver, filter)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(powerAndCloseReceiver, filter, RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(powerAndCloseReceiver, filter)
+            }
+        }.onFailure { err ->
+            AppDiagnosticLogger.logError("MainActivity", "Error registrando receptor de energía", err)
         }
 
         setContent {
             BuroTheme {
                 val settings by viewModel.settings.collectAsStateWithLifecycle()
                 val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
+                val setupStepIndex by viewModel.setupStepIndex.collectAsStateWithLifecycle()
+                val permissionSnapshot by viewModel.permissionSnapshot.collectAsStateWithLifecycle()
                 val ambientMode by viewModel.ambientMode.collectAsStateWithLifecycle()
                 val currentLux by viewModel.currentLux.collectAsStateWithLifecycle()
                 val hasLightSensor by viewModel.hasLightSensor.collectAsStateWithLifecycle()
@@ -94,6 +108,9 @@ class MainActivity : ComponentActivity() {
                 val nextAlarm by viewModel.nextAlarm.collectAsStateWithLifecycle()
                 val ledTimerSec by viewModel.ledOffTimerRemainingSec.collectAsStateWithLifecycle()
                 val sleepTimerSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
+                val otaStatus by viewModel.otaStatus.collectAsStateWithLifecycle()
+                val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
+                val lastCrashSummary by viewModel.lastCrashSummary.collectAsStateWithLifecycle()
 
                 val bleConnState by viewModel.bleController.connectionState.collectAsStateWithLifecycle()
                 val bleDevices by viewModel.bleController.discoveredDevices.collectAsStateWithLifecycle()
@@ -108,6 +125,13 @@ class MainActivity : ComponentActivity() {
 
                 val showWizard = !settings.isSetupCompleted || isSettingsOpen
 
+                // Check GitHub OTA only when entering Configuration, never during Nightstand mode
+                LaunchedEffect(showWizard) {
+                    if (showWizard) {
+                        viewModel.checkOtaOnSettingsOpened()
+                    }
+                }
+
                 // Adjust physical window screen brightness by ambient light mode
                 LaunchedEffect(ambientMode, showWizard) {
                     applyWindowBrightness(if (showWizard) AmbientLightMode.NORMAL else ambientMode)
@@ -116,14 +140,14 @@ class MainActivity : ComponentActivity() {
                 if (showWizard) {
                     SetupWizardScreen(
                         settings = settings,
+                        stepIndex = setupStepIndex,
+                        permissions = permissionSnapshot,
                         hasLightSensor = hasLightSensor,
                         currentLux = currentLux,
                         weather = weather,
                         isWeatherLoading = isWeatherLoading,
-                        hasLocationPermission = viewModel.weatherRepo.hasCoarseLocationPermission(),
                         music = music,
                         nextAlarm = nextAlarm,
-                        hasNotificationPostPermission = viewModel.canNotifyDock(),
                         bleConnectionState = bleConnState,
                         bleDevices = bleDevices,
                         bleWritableChars = bleWritableChars,
@@ -132,9 +156,17 @@ class MainActivity : ComponentActivity() {
                         bleLogs = bleLogs,
                         bleLastError = bleLastError,
                         hasCompletedLedTest = hasCompletedLedTest,
-                        hasBlePermissions = viewModel.bleController.hasBlePermissions(),
                         requiredBlePermissions = viewModel.bleController.requiredPermissions(),
+                        otaStatus = otaStatus,
+                        diagnosticLogs = diagnosticLogs,
+                        lastCrashSummary = lastCrashSummary,
+                        onSelectStepIndex = viewModel::setSetupStepIndex,
+                        onRefreshPermissions = viewModel::refreshPermissionStates,
                         onToggleAutoDock = viewModel::setAutoDockEnabled,
+                        onSkipAutoDock = viewModel::skipAutoDockForNow,
+                        onOpenOverlaySettings = viewModel::openOverlayPermissionSettings,
+                        onOpenDreamSettings = viewModel::openDreamSettings,
+                        onOpenAppDetailsSettings = viewModel::openAppDetailsSettings,
                         onSelectDefaultDuoCard = viewModel::setDefaultDuoCard,
                         onSelectBurnInMode = viewModel::setBurnInMode,
                         onSelectLightSpeed = viewModel::setLightResponseSpeed,
@@ -142,8 +174,10 @@ class MainActivity : ComponentActivity() {
                         onOpenNotificationListenerSettings = viewModel::openNotificationAccessSettings,
                         onRefreshMediaSession = viewModel::refreshMediaSession,
                         onTestWeatherLive = { viewModel.refreshWeather(requireLive = true) },
+                        onSetSkippedMusicWeather = viewModel::setSkippedMusicWeather,
                         onOpenSystemClock = viewModel::openSystemClock,
                         onRefreshAlarm = viewModel::refreshAlarm,
+                        onSetSkippedAlarm = viewModel::setSkippedAlarm,
                         onScanBle = viewModel::scanAndPairLed,
                         onConnectBleDevice = viewModel::connectLedDevice,
                         onSelectBleWriteChar = viewModel::selectLedWriteCharacteristic,
@@ -152,6 +186,13 @@ class MainActivity : ComponentActivity() {
                         onTestLedWarmColor = {
                             viewModel.setLedColorAndBrightness(0xFFFF9838.toInt(), 0.85f)
                         },
+                        onSetSkippedBle = viewModel::setSkippedBle,
+                        onOpenInstallUnknownAppsSettings = viewModel::openInstallUnknownAppsSettings,
+                        onSetSkippedOtaPermission = viewModel::setSkippedOtaPermission,
+                        onCheckOtaUpdates = viewModel::checkOtaManually,
+                        onDownloadAndInstallOta = viewModel::startOtaDownloadAndInstall,
+                        onResetConfiguration = viewModel::resetConfiguration,
+                        onClearLogs = viewModel::clearDiagnosticLogs,
                         onLaunchNightstand = viewModel::completeSetupAndLaunchNightstand,
                         onDismissIfAlreadyConfigured = viewModel::closeSetupWizardIfConfigured
                     )
@@ -180,7 +221,7 @@ class MainActivity : ComponentActivity() {
                         bleProtocol = bleProtocol,
                         bleLogs = bleLogs,
                         bleLastError = bleLastError,
-                        hasBlePermissions = viewModel.bleController.hasBlePermissions(),
+                        hasBlePermissions = permissionSnapshot.hasBlePermissions,
                         requiredBlePermissions = viewModel.bleController.requiredPermissions(),
                         onUserInteraction = viewModel::registerUserInteraction,
                         onWakeFromSleep = { viewModel.wakeFromSleep() },
@@ -222,8 +263,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshMediaSession()
-        viewModel.refreshAlarm()
+        viewModel.onResumed()
     }
 
     override fun onStop() {
@@ -255,8 +295,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isCurrentlyCharging(): Boolean {
-        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            ?: return false
+        val battery = runCatching {
+            registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull() ?: return false
         val plugged = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         return plugged == BatteryManager.BATTERY_PLUGGED_AC ||
             plugged == BatteryManager.BATTERY_PLUGGED_USB ||

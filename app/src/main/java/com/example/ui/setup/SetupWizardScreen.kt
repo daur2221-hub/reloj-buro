@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,26 +38,30 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,6 +74,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
+import com.example.data.OtaStatus
+import com.example.data.RemoteVersionInfo
 import com.example.model.BleConnectionState
 import com.example.model.BleDiscoveredDevice
 import com.example.model.BleGattCharInfo
@@ -82,6 +88,7 @@ import com.example.model.DuoCardType
 import com.example.model.LightResponseSpeed
 import com.example.model.MusicTrackState
 import com.example.model.NextAlarmInfo
+import com.example.model.PermissionStatusSnapshot
 import com.example.model.WeatherData
 import com.example.ui.nightstand.iconForDuoType
 import com.example.ui.theme.BuroAmber
@@ -99,14 +106,14 @@ private const val TOTAL_SETUP_STEPS = 6
 @Composable
 fun SetupWizardScreen(
     settings: BuroSettings,
+    stepIndex: Int,
+    permissions: PermissionStatusSnapshot,
     hasLightSensor: Boolean,
     currentLux: Float?,
     weather: WeatherData,
     isWeatherLoading: Boolean,
-    hasLocationPermission: Boolean,
     music: MusicTrackState,
     nextAlarm: NextAlarmInfo,
-    hasNotificationPostPermission: Boolean,
     bleConnectionState: BleConnectionState,
     bleDevices: List<BleDiscoveredDevice>,
     bleWritableChars: List<BleGattCharInfo>,
@@ -115,9 +122,17 @@ fun SetupWizardScreen(
     bleLogs: List<BleLogEntry>,
     bleLastError: String?,
     hasCompletedLedTest: Boolean,
-    hasBlePermissions: Boolean,
     requiredBlePermissions: Array<String>,
+    otaStatus: OtaStatus,
+    diagnosticLogs: List<String>,
+    lastCrashSummary: String?,
+    onSelectStepIndex: (Int) -> Unit,
+    onRefreshPermissions: () -> Unit,
     onToggleAutoDock: (Boolean) -> Unit,
+    onSkipAutoDock: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onOpenDreamSettings: () -> Unit,
+    onOpenAppDetailsSettings: () -> Unit,
     onSelectDefaultDuoCard: (DuoCardType) -> Unit,
     onSelectBurnInMode: (BurnInMode) -> Unit,
     onSelectLightSpeed: (LightResponseSpeed) -> Unit,
@@ -125,76 +140,90 @@ fun SetupWizardScreen(
     onOpenNotificationListenerSettings: () -> Unit,
     onRefreshMediaSession: () -> Unit,
     onTestWeatherLive: () -> Unit,
+    onSetSkippedMusicWeather: (Boolean) -> Unit,
     onOpenSystemClock: () -> Unit,
     onRefreshAlarm: () -> Unit,
+    onSetSkippedAlarm: (Boolean) -> Unit,
     onScanBle: () -> Unit,
     onConnectBleDevice: (String, String) -> Unit,
     onSelectBleWriteChar: (String) -> Unit,
     onSelectBleProtocol: (BleProtocolVariant) -> Unit,
     onTestLedPower: (Boolean) -> Unit,
     onTestLedWarmColor: () -> Unit,
+    onSetSkippedBle: (Boolean) -> Unit,
+    onOpenInstallUnknownAppsSettings: () -> Unit,
+    onSetSkippedOtaPermission: (Boolean) -> Unit,
+    onCheckOtaUpdates: () -> Unit,
+    onDownloadAndInstallOta: (RemoteVersionInfo) -> Unit,
+    onResetConfiguration: () -> Unit,
+    onClearLogs: () -> Unit,
     onLaunchNightstand: () -> Unit,
     onDismissIfAlreadyConfigured: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var stepIndex by remember { mutableIntStateOf(0) }
+    var showSystemTab by remember { mutableStateOf(false) }
     var notificationPostError by remember { mutableStateOf<String?>(null) }
     var musicCheckError by remember { mutableStateOf<String?>(null) }
+    var locationPermError by remember { mutableStateOf<String?>(null) }
     var alarmCheckError by remember { mutableStateOf<String?>(null) }
     var blePermError by remember { mutableStateOf<String?>(null) }
-    var allowDemoMediaWeather by remember { mutableStateOf(false) }
-    var allowNoAlarm by remember { mutableStateOf(false) }
-    var allowPairLedLater by remember { mutableStateOf(false) }
-
-    var grantedPostNotif by remember(hasNotificationPostPermission) {
-        mutableStateOf(hasNotificationPostPermission)
-    }
-    var grantedCoarseLoc by remember(hasLocationPermission) {
-        mutableStateOf(hasLocationPermission)
-    }
-    var grantedBlePerms by remember(hasBlePermissions) {
-        mutableStateOf(hasBlePermissions)
-    }
 
     val postNotifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        grantedPostNotif = granted
+        onRefreshPermissions()
         notificationPostError = if (granted) null
-        else "Sin permiso de notificaciones el servicio de carga en segundo plano puede detenerse."
+        else "Permiso de notificaciones denegado. Concédelo o usa 'Omitir por ahora'."
     }
 
     val locationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        grantedCoarseLoc = granted
-        onTestWeatherLive()
+        onRefreshPermissions()
+        if (granted) {
+            locationPermError = null
+            onTestWeatherLive()
+        } else {
+            locationPermError = "Permiso de ubicación aproximada denegado."
+        }
     }
 
     val blePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
+        onRefreshPermissions()
         val allGranted = results.values.all { it }
-        grantedBlePerms = allGranted
         if (allGranted) {
             blePermError = null
-            onScanBle()
         } else {
-            blePermError = "Permiso Bluetooth denegado. Concédelo para buscar BJ_LED_M."
+            blePermError = "Permisos Bluetooth denegados. Concédelos o toca 'Ajustes app'."
         }
     }
 
     if (settings.isSetupCompleted) {
-        BackHandler { onDismissIfAlreadyConfigured() }
+        BackHandler {
+            if (showSystemTab) showSystemTab = false else onDismissIfAlreadyConfigured()
+        }
     }
 
+    val autoDockReady = settings.skippedAutoDock || !settings.autoDockEnabled ||
+        (permissions.hasPostNotifications && (permissions.hasOverlayPermission || permissions.isDreamServiceEnabled))
+
+    val musicWeatherReady = settings.skippedMusicWeather ||
+        (permissions.hasNotificationListenerAccess && permissions.hasCoarseLocation)
+
+    val alarmReady = settings.skippedAlarm || nextAlarm.isEnabled
+
+    val bleAndOtaReady = (settings.skippedBle || (permissions.hasBlePermissions && hasCompletedLedTest)) &&
+        (settings.skippedOtaPermission || permissions.hasInstallUnknownApps)
+
     val canAdvanceCurrentStep = when (stepIndex) {
-        0 -> !settings.autoDockEnabled || grantedPostNotif || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+        0 -> autoDockReady
         1 -> true
         2 -> true
-        3 -> (music.hasNotificationAccess && !weather.isSampleData) || allowDemoMediaWeather
-        4 -> nextAlarm.isEnabled || allowNoAlarm
-        5 -> hasCompletedLedTest || allowPairLedLater
+        3 -> musicWeatherReady
+        4 -> alarmReady
+        5 -> bleAndOtaReady
         else -> true
     }
 
@@ -203,39 +232,59 @@ fun SetupWizardScreen(
             .fillMaxSize()
             .background(BuroObsidian)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(horizontal = 24.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 780.dp)
+                .widthIn(max = 820.dp)
                 .fillMaxSize()
                 .clip(RoundedCornerShape(26.dp))
                 .background(BuroSurface)
                 .border(1.dp, BuroCardBorder, RoundedCornerShape(26.dp))
-                .padding(22.dp),
+                .padding(20.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar: title + step pills + optional close if already configured
+            // Header: title, version pill, Pasos / Sistema-OTA switcher, close button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Configuración de Buró",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = BuroIvory
-                    )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Configuración de Buró",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = BuroIvory
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.White.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, BuroCardBorder)
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BuroMuted,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         repeat(TOTAL_SETUP_STEPS) { idx ->
-                            val active = idx == stepIndex
+                            val active = !showSystemTab && idx == stepIndex
                             val done = idx < stepIndex
                             Box(
                                 modifier = Modifier
-                                    .width(if (active) 28.dp else 14.dp)
+                                    .width(if (active) 26.dp else 14.dp)
                                     .height(5.dp)
                                     .clip(CircleShape)
                                     .background(
@@ -250,171 +299,241 @@ fun SetupWizardScreen(
                     }
                 }
 
-                if (settings.isSetupCompleted) {
-                    IconButton(
-                        onClick = onDismissIfAlreadyConfigured,
-                        modifier = Modifier.size(48.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val hasUpdateBadge = otaStatus is OtaStatus.UpdateAvailable
+                    OutlinedButton(
+                        onClick = { showSystemTab = !showSystemTab },
+                        border = BorderStroke(
+                            1.dp,
+                            if (showSystemTab || hasUpdateBadge) BuroAmber else BuroCardBorder
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("toggle_system_ota_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Volver al reloj",
-                            tint = BuroMuted
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = if (showSystemTab || hasUpdateBadge) BuroAmber else BuroIvory,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (showSystemTab) "Ver pasos" else if (hasUpdateBadge) "OTA disponible" else "Sistema / OTA",
+                            color = if (showSystemTab || hasUpdateBadge) BuroAmber else BuroIvory,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+
+                    if (settings.isSetupCompleted) {
+                        IconButton(
+                            onClick = onDismissIfAlreadyConfigured,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Volver al reloj",
+                                tint = BuroMuted
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Body: either System/OTA panel or Step-by-Step wizard
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (showSystemTab) {
+                    SystemOtaAndLogsSection(
+                        permissions = permissions,
+                        otaStatus = otaStatus,
+                        diagnosticLogs = diagnosticLogs,
+                        lastCrashSummary = lastCrashSummary,
+                        onOpenUnknownApps = onOpenInstallUnknownAppsSettings,
+                        onCheckUpdates = onCheckOtaUpdates,
+                        onDownloadAndInstall = onDownloadAndInstallOta,
+                        onResetConfiguration = {
+                            showSystemTab = false
+                            onResetConfiguration()
+                        },
+                        onClearLogs = onClearLogs
+                    )
+                } else {
+                    when (stepIndex) {
+                        0 -> StepDockActivation(
+                            autoDockEnabled = settings.autoDockEnabled,
+                            skipped = settings.skippedAutoDock,
+                            permissions = permissions,
+                            errorMessage = notificationPostError,
+                            onToggleAutoDock = onToggleAutoDock,
+                            onRequestNotifPermission = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
+                            onOpenOverlaySettings = onOpenOverlaySettings,
+                            onOpenDreamSettings = onOpenDreamSettings,
+                            onOpenAppDetails = onOpenAppDetailsSettings,
+                            onSkip = onSkipAutoDock
+                        )
+
+                        1 -> StepDuoAndBurnIn(
+                            selectedCard = settings.defaultDuoCard,
+                            burnInMode = settings.burnInMode,
+                            onSelectCard = onSelectDefaultDuoCard,
+                            onSelectBurnIn = onSelectBurnInMode
+                        )
+
+                        2 -> StepLightSensorAndSleep(
+                            selectedSpeed = settings.lightResponseSpeed,
+                            sleepMinutes = settings.sleepTimeoutMinutes,
+                            hasLightSensor = hasLightSensor,
+                            currentLux = currentLux,
+                            onSelectSpeed = onSelectLightSpeed,
+                            onSelectSleepMinutes = onSelectSleepTimeout
+                        )
+
+                        3 -> StepMusicAndWeather(
+                            permissions = permissions,
+                            music = music,
+                            weather = weather,
+                            isWeatherLoading = isWeatherLoading,
+                            musicError = musicCheckError,
+                            locationError = locationPermError,
+                            skipped = settings.skippedMusicWeather,
+                            onOpenNotifSettings = onOpenNotificationListenerSettings,
+                            onVerifyMusic = {
+                                onRefreshMediaSession()
+                                onRefreshPermissions()
+                                musicCheckError = if (music.hasNotificationAccess) null
+                                else "Acceso a notificaciones sigue desactivado para Buró."
+                            },
+                            onRequestLocationPermission = {
+                                locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            },
+                            onTestWeather = {
+                                if (permissions.hasCoarseLocation) {
+                                    onTestWeatherLive()
+                                } else {
+                                    locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                }
+                            },
+                            onSkip = { onSetSkippedMusicWeather(true) }
+                        )
+
+                        4 -> StepAlarmCheck(
+                            nextAlarm = nextAlarm,
+                            errorMessage = alarmCheckError,
+                            skipped = settings.skippedAlarm,
+                            onOpenClock = onOpenSystemClock,
+                            onVerifyAlarm = {
+                                onRefreshAlarm()
+                                alarmCheckError = if (nextAlarm.isEnabled) null
+                                else "No hay alarma programada en el reloj del sistema."
+                            },
+                            onSkip = { onSetSkippedAlarm(true) }
+                        )
+
+                        5 -> StepBleLedAndOtaPermissions(
+                            permissions = permissions,
+                            connectionState = bleConnectionState,
+                            devices = bleDevices,
+                            writableChars = bleWritableChars,
+                            selectedWriteChar = bleSelectedWriteChar,
+                            protocol = bleProtocol,
+                            logs = bleLogs,
+                            bleError = blePermError ?: bleLastError,
+                            hasCompletedTest = hasCompletedLedTest,
+                            skippedBle = settings.skippedBle,
+                            skippedOta = settings.skippedOtaPermission,
+                            otaStatus = otaStatus,
+                            onRequestBlePermissions = {
+                                blePermissionLauncher.launch(requiredBlePermissions)
+                            },
+                            onOpenAppDetails = onOpenAppDetailsSettings,
+                            onScan = {
+                                if (permissions.hasBlePermissions) {
+                                    blePermError = null
+                                    onScanBle()
+                                } else {
+                                    blePermissionLauncher.launch(requiredBlePermissions)
+                                }
+                            },
+                            onConnectDevice = onConnectBleDevice,
+                            onSelectWriteChar = onSelectBleWriteChar,
+                            onSelectProtocol = onSelectBleProtocol,
+                            onTestPower = onTestLedPower,
+                            onTestColor = onTestLedWarmColor,
+                            onSkipBle = { onSetSkippedBle(true) },
+                            onOpenUnknownApps = onOpenInstallUnknownAppsSettings,
+                            onSkipOta = { onSetSkippedOtaPermission(true) },
+                            onCheckUpdates = onCheckOtaUpdates,
+                            onDownloadAndInstall = onDownloadAndInstallOta
                         )
                     }
                 }
             }
 
-            // Step content
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(vertical = 14.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                when (stepIndex) {
-                    0 -> StepDockActivation(
-                        autoDockEnabled = settings.autoDockEnabled,
-                        hasPostNotif = grantedPostNotif,
-                        errorMessage = notificationPostError,
-                        onToggleAutoDock = onToggleAutoDock,
-                        onRequestNotifPermission = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
+            // Footer navigation
+            if (!showSystemTab) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (stepIndex > 0) {
+                        OutlinedButton(
+                            onClick = { onSelectStepIndex(stepIndex - 1) },
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                            modifier = Modifier.height(50.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = BuroIvory)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Anterior", color = BuroIvory)
                         }
-                    )
-
-                    1 -> StepDuoAndBurnIn(
-                        selectedCard = settings.defaultDuoCard,
-                        burnInMode = settings.burnInMode,
-                        onSelectCard = onSelectDefaultDuoCard,
-                        onSelectBurnIn = onSelectBurnInMode
-                    )
-
-                    2 -> StepLightSensorAndSleep(
-                        selectedSpeed = settings.lightResponseSpeed,
-                        sleepMinutes = settings.sleepTimeoutMinutes,
-                        hasLightSensor = hasLightSensor,
-                        currentLux = currentLux,
-                        onSelectSpeed = onSelectLightSpeed,
-                        onSelectSleepMinutes = onSelectSleepTimeout
-                    )
-
-                    3 -> StepMusicAndWeather(
-                        music = music,
-                        weather = weather,
-                        isWeatherLoading = isWeatherLoading,
-                        hasLocationPermission = grantedCoarseLoc,
-                        musicError = musicCheckError,
-                        allowDemoFallback = allowDemoMediaWeather,
-                        onOpenNotifSettings = onOpenNotificationListenerSettings,
-                        onVerifyMusic = {
-                            onRefreshMediaSession()
-                            musicCheckError = if (music.hasNotificationAccess) null
-                            else "Acceso a notificaciones aún desactivado. Actívalo para Buró y vuelve a comprobar."
-                        },
-                        onTestWeather = {
-                            if (grantedCoarseLoc) {
-                                onTestWeatherLive()
-                            } else {
-                                locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                            }
-                        },
-                        onToggleDemoFallback = { allowDemoMediaWeather = it }
-                    )
-
-                    4 -> StepAlarmCheck(
-                        nextAlarm = nextAlarm,
-                        errorMessage = alarmCheckError,
-                        allowNoAlarm = allowNoAlarm,
-                        onOpenClock = onOpenSystemClock,
-                        onVerifyAlarm = {
-                            onRefreshAlarm()
-                            alarmCheckError = if (nextAlarm.isEnabled) null
-                            else "No se detecta ninguna alarma programada en el teléfono."
-                        },
-                        onToggleAllowNoAlarm = { allowNoAlarm = it }
-                    )
-
-                    5 -> StepBleLedSetup(
-                        connectionState = bleConnectionState,
-                        devices = bleDevices,
-                        writableChars = bleWritableChars,
-                        selectedWriteChar = bleSelectedWriteChar,
-                        protocol = bleProtocol,
-                        logs = bleLogs,
-                        bleError = blePermError ?: bleLastError,
-                        hasCompletedTest = hasCompletedLedTest,
-                        allowPairLater = allowPairLedLater,
-                        onScan = {
-                            if (grantedBlePerms) {
-                                blePermError = null
-                                onScanBle()
-                            } else {
-                                blePermissionLauncher.launch(requiredBlePermissions)
-                            }
-                        },
-                        onConnectDevice = onConnectBleDevice,
-                        onSelectWriteChar = onSelectBleWriteChar,
-                        onSelectProtocol = onSelectBleProtocol,
-                        onTestPower = onTestLedPower,
-                        onTestColor = onTestLedWarmColor,
-                        onToggleAllowPairLater = { allowPairLedLater = it }
-                    )
-                }
-            }
-
-            // Bottom navigation row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (stepIndex > 0) {
-                    OutlinedButton(
-                        onClick = { stepIndex-- },
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                        modifier = Modifier.height(50.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = BuroIvory)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Anterior", color = BuroIvory)
+                    } else {
+                        Spacer(modifier = Modifier.width(12.dp))
                     }
-                } else {
-                    Spacer(modifier = Modifier.width(12.dp))
-                }
 
-                if (stepIndex < TOTAL_SETUP_STEPS - 1) {
-                    Button(
-                        onClick = { stepIndex++ },
-                        enabled = canAdvanceCurrentStep,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BuroAmber,
-                            contentColor = BuroObsidian
-                        ),
-                        modifier = Modifier
-                            .height(50.dp)
-                            .testTag("setup_next_button")
-                    ) {
-                        Text("Siguiente")
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
-                    }
-                } else {
-                    Button(
-                        onClick = onLaunchNightstand,
-                        enabled = canAdvanceCurrentStep,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BuroAmber,
-                            contentColor = BuroObsidian
-                        ),
-                        modifier = Modifier
-                            .height(52.dp)
-                            .testTag("launch_nightstand_button")
-                    ) {
-                        Text("Lanzar modo buró", fontWeight = FontWeight.SemiBold)
+                    if (stepIndex < TOTAL_SETUP_STEPS - 1) {
+                        Button(
+                            onClick = { onSelectStepIndex(stepIndex + 1) },
+                            enabled = canAdvanceCurrentStep,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BuroAmber,
+                                contentColor = BuroObsidian
+                            ),
+                            modifier = Modifier
+                                .height(50.dp)
+                                .testTag("setup_next_button")
+                        ) {
+                            Text("Siguiente")
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
+                        }
+                    } else {
+                        Button(
+                            onClick = onLaunchNightstand,
+                            enabled = canAdvanceCurrentStep,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BuroAmber,
+                                contentColor = BuroObsidian
+                            ),
+                            modifier = Modifier
+                                .height(52.dp)
+                                .testTag("launch_nightstand_button")
+                        ) {
+                            Text("Lanzar modo buró", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -442,12 +561,81 @@ private fun SetupSectionCard(
 }
 
 @Composable
+private fun PermissionActionRow(
+    label: String,
+    granted: Boolean,
+    buttonText: String,
+    onAction: () -> Unit,
+    secondaryButtonText: String? = null,
+    onSecondaryAction: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .border(1.dp, BuroCardBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = if (granted) BuroSuccess else BuroAmber,
+                modifier = Modifier.size(20.dp)
+            )
+            Column {
+                Text(label, style = MaterialTheme.typography.bodyLarge, color = BuroIvory)
+                Text(
+                    text = if (granted) "Concedido" else "Falta",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (granted) BuroSuccess else BuroAmber
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (secondaryButtonText != null && onSecondaryAction != null) {
+                OutlinedButton(
+                    onClick = onSecondaryAction,
+                    border = BorderStroke(1.dp, BuroCardBorder),
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Text(secondaryButtonText, color = BuroIvory, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Button(
+                onClick = onAction,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (granted) Color.White.copy(alpha = 0.12f) else BuroAmber,
+                    contentColor = if (granted) BuroIvory else BuroObsidian
+                ),
+                modifier = Modifier.height(44.dp)
+            ) {
+                Text(if (granted) "Revisar" else buttonText, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
 private fun StepDockActivation(
     autoDockEnabled: Boolean,
-    hasPostNotif: Boolean,
+    skipped: Boolean,
+    permissions: PermissionStatusSnapshot,
     errorMessage: String?,
     onToggleAutoDock: (Boolean) -> Unit,
-    onRequestNotifPermission: () -> Unit
+    onRequestNotifPermission: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onOpenDreamSettings: () -> Unit,
+    onOpenAppDetails: () -> Unit,
+    onSkip: () -> Unit
 ) {
     SetupSectionCard(title = "1. Activación automática al cargar") {
         Row(
@@ -457,7 +645,7 @@ private fun StepDockActivation(
         ) {
             Text(
                 text = "Abrir al conectar cargador en horizontal y cerrar al desconectar",
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 color = BuroMuted,
                 modifier = Modifier.weight(1f).padding(end = 12.dp)
             )
@@ -471,31 +659,43 @@ private fun StepDockActivation(
             )
         }
 
-        if (autoDockEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusBadge(
-                    ok = hasPostNotif,
-                    okText = "Permiso de servicio activo",
-                    pendingText = "Permiso necesario para vigilar el cargador"
+        if (autoDockEnabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                PermissionActionRow(
+                    label = "Notificaciones del servicio de carga",
+                    granted = permissions.hasPostNotifications,
+                    buttonText = "Conceder",
+                    onAction = onRequestNotifPermission,
+                    secondaryButtonText = if (!permissions.hasPostNotifications) "Ajustes" else null,
+                    onSecondaryAction = if (!permissions.hasPostNotifications) onOpenAppDetails else null
                 )
-                if (!hasPostNotif) {
-                    Button(
-                        onClick = onRequestNotifPermission,
-                        colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text("Permitir")
-                    }
-                }
             }
+
+            PermissionActionRow(
+                label = "Mostrar sobre otras apps (auto-abrir)",
+                granted = permissions.hasOverlayPermission,
+                buttonText = "Abrir ajuste",
+                onAction = onOpenOverlaySettings
+            )
+
+            PermissionActionRow(
+                label = "Protector de pantalla (DreamService)",
+                granted = permissions.isDreamServiceEnabled,
+                buttonText = "Abrir ajuste",
+                onAction = onOpenDreamSettings
+            )
         }
 
         if (errorMessage != null) {
             InlineErrorBox(message = errorMessage, onRetry = onRequestNotifPermission)
+        }
+
+        if (autoDockEnabled && (!permissions.hasPostNotifications || (!permissions.hasOverlayPermission && !permissions.isDreamServiceEnabled))) {
+            SkipRow(
+                skipped = skipped,
+                skipLabel = "Omitir por ahora (solo apertura manual)",
+                onSkip = onSkip
+            )
         }
     }
 }
@@ -607,12 +807,12 @@ private fun StepLightSensorAndSleep(
             Icon(Icons.Rounded.LightMode, contentDescription = null, tint = BuroAmber, modifier = Modifier.size(18.dp))
             Text(
                 text = when {
-                    !hasLightSensor -> "Este dispositivo no reporta sensor de luz ambiental."
+                    !hasLightSensor -> "Sin sensor de luz ambiental; se usará modo Normal."
                     currentLux == null -> "Leyendo sensor de luz ambiental…"
                     else -> "Lectura actual: ${currentLux.toInt()} lux"
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (hasLightSensor) BuroMuted else BuroError
+                color = BuroMuted
             )
         }
     }
@@ -641,96 +841,60 @@ private fun StepLightSensorAndSleep(
 
 @Composable
 private fun StepMusicAndWeather(
+    permissions: PermissionStatusSnapshot,
     music: MusicTrackState,
     weather: WeatherData,
     isWeatherLoading: Boolean,
-    hasLocationPermission: Boolean,
     musicError: String?,
-    allowDemoFallback: Boolean,
+    locationError: String?,
+    skipped: Boolean,
     onOpenNotifSettings: () -> Unit,
     onVerifyMusic: () -> Unit,
+    onRequestLocationPermission: () -> Unit,
     onTestWeather: () -> Unit,
-    onToggleDemoFallback: (Boolean) -> Unit
+    onSkip: () -> Unit
 ) {
-    SetupSectionCard(title = "4. Música (carátula real y EQ)") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StatusBadge(
-                ok = music.hasNotificationAccess,
-                okText = "Acceso a sesión multimedia activo",
-                pendingText = "Requiere acceso a notificaciones del sistema"
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onOpenNotifSettings,
-                    border = BorderStroke(1.dp, BuroCardBorder),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = BuroIvory, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Abrir ajuste", color = BuroIvory)
-                }
-                Button(
-                    onClick = onVerifyMusic,
-                    colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text("Comprobar")
-                }
-            }
-        }
-        if (musicError != null && !music.hasNotificationAccess) {
+    SetupSectionCard(title = "4. Música (carátula real y EQ) y Clima") {
+        PermissionActionRow(
+            label = "Acceso a notificaciones (Música del sistema)",
+            granted = permissions.hasNotificationListenerAccess,
+            buttonText = "Abrir ajuste",
+            onAction = onOpenNotifSettings,
+            secondaryButtonText = "Comprobar",
+            onSecondaryAction = onVerifyMusic
+        )
+        if (musicError != null && !permissions.hasNotificationListenerAccess) {
             InlineErrorBox(message = musicError, onRetry = onVerifyMusic)
         }
-    }
 
-    SetupSectionCard(title = "Clima local") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StatusBadge(
-                ok = !weather.isSampleData && weather.errorMessage == null,
-                okText = "${weather.tempC}° (${weather.highC}° / ${weather.lowC}°) · ${weather.locationLabel}",
-                pendingText = if (isWeatherLoading) "Consultando clima…" else "Sin clima real aún"
+        PermissionActionRow(
+            label = "Ubicación aproximada (Clima local)",
+            granted = permissions.hasCoarseLocation,
+            buttonText = "Conceder",
+            onAction = onRequestLocationPermission,
+            secondaryButtonText = if (permissions.hasCoarseLocation) {
+                if (isWeatherLoading) "…" else "Probar"
+            } else null,
+            onSecondaryAction = if (permissions.hasCoarseLocation) onTestWeather else null
+        )
+
+        if (!weather.isSampleData && weather.errorMessage == null) {
+            Text(
+                text = "Clima en vivo: ${weather.tempC}° (${weather.highC}° / ${weather.lowC}°)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = BuroSuccess
             )
-            Button(
-                onClick = onTestWeather,
-                colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Rounded.WbSunny, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (hasLocationPermission) "Probar clima" else "Permitir y probar")
-            }
         }
-        val err = weather.errorMessage
+        val err = locationError ?: weather.errorMessage
         if (err != null) {
             InlineErrorBox(message = err, onRetry = onTestWeather)
         }
-    }
 
-    if (!music.hasNotificationAccess || weather.isSampleData) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onToggleDemoFallback(!allowDemoFallback) }
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = allowDemoFallback,
-                onCheckedChange = onToggleDemoFallback,
-                colors = CheckboxDefaults.colors(checkedColor = BuroAmber)
-            )
-            Text(
-                text = "Continuar con datos de ejemplo mientras tanto",
-                style = MaterialTheme.typography.bodyMedium,
-                color = BuroMuted
+        if (!permissions.hasNotificationListenerAccess || !permissions.hasCoarseLocation) {
+            SkipRow(
+                skipped = skipped,
+                skipLabel = "Omitir por ahora (usar datos de ejemplo)",
+                onSkip = onSkip
             )
         }
     }
@@ -740,70 +904,42 @@ private fun StepMusicAndWeather(
 private fun StepAlarmCheck(
     nextAlarm: NextAlarmInfo,
     errorMessage: String?,
-    allowNoAlarm: Boolean,
+    skipped: Boolean,
     onOpenClock: () -> Unit,
     onVerifyAlarm: () -> Unit,
-    onToggleAllowNoAlarm: (Boolean) -> Unit
+    onSkip: () -> Unit
 ) {
     SetupSectionCard(title = "5. Próxima alarma del sistema") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StatusBadge(
-                ok = nextAlarm.isEnabled,
-                okText = "${nextAlarm.formattedTime ?: "--:--"} (${nextAlarm.remainingText ?: ""})",
-                pendingText = "Sin alarma detectada"
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onOpenClock,
-                    border = BorderStroke(1.dp, BuroCardBorder),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(Icons.Rounded.Alarm, contentDescription = null, tint = BuroIvory, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Reloj", color = BuroIvory)
-                }
-                Button(
-                    onClick = onVerifyAlarm,
-                    colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text("Comprobar")
-                }
-            }
-        }
+        PermissionActionRow(
+            label = if (nextAlarm.isEnabled) {
+                "Alarma detectada: ${nextAlarm.formattedTime} (${nextAlarm.remainingText})"
+            } else {
+                "Alarma del reloj del sistema"
+            },
+            granted = nextAlarm.isEnabled,
+            buttonText = "Abrir Reloj",
+            onAction = onOpenClock,
+            secondaryButtonText = "Comprobar",
+            onSecondaryAction = onVerifyAlarm
+        )
 
         if (errorMessage != null && !nextAlarm.isEnabled) {
             InlineErrorBox(message = errorMessage, onRetry = onVerifyAlarm)
         }
 
         if (!nextAlarm.isEnabled) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleAllowNoAlarm(!allowNoAlarm) },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(
-                    checked = allowNoAlarm,
-                    onCheckedChange = onToggleAllowNoAlarm,
-                    colors = CheckboxDefaults.colors(checkedColor = BuroAmber)
-                )
-                Text(
-                    text = "Continuar sin alarma activa por ahora",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = BuroMuted
-                )
-            }
+            SkipRow(
+                skipped = skipped,
+                skipLabel = "Omitir por ahora (sin alarma activa)",
+                onSkip = onSkip
+            )
         }
     }
 }
 
 @Composable
-private fun StepBleLedSetup(
+private fun StepBleLedAndOtaPermissions(
+    permissions: PermissionStatusSnapshot,
     connectionState: BleConnectionState,
     devices: List<BleDiscoveredDevice>,
     writableChars: List<BleGattCharInfo>,
@@ -812,16 +948,33 @@ private fun StepBleLedSetup(
     logs: List<BleLogEntry>,
     bleError: String?,
     hasCompletedTest: Boolean,
-    allowPairLater: Boolean,
+    skippedBle: Boolean,
+    skippedOta: Boolean,
+    otaStatus: OtaStatus,
+    onRequestBlePermissions: () -> Unit,
+    onOpenAppDetails: () -> Unit,
     onScan: () -> Unit,
     onConnectDevice: (String, String) -> Unit,
     onSelectWriteChar: (String) -> Unit,
     onSelectProtocol: (BleProtocolVariant) -> Unit,
     onTestPower: (Boolean) -> Unit,
     onTestColor: () -> Unit,
-    onToggleAllowPairLater: (Boolean) -> Unit
+    onSkipBle: () -> Unit,
+    onOpenUnknownApps: () -> Unit,
+    onSkipOta: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadAndInstall: (RemoteVersionInfo) -> Unit
 ) {
     SetupSectionCard(title = "6. Tira LED BJ_LED_M y prueba mínima") {
+        PermissionActionRow(
+            label = "Permisos Bluetooth (BLUETOOTH_SCAN / CONNECT)",
+            granted = permissions.hasBlePermissions,
+            buttonText = "Conceder",
+            onAction = onRequestBlePermissions,
+            secondaryButtonText = if (!permissions.hasBlePermissions) "Ajustes" else null,
+            onSecondaryAction = if (!permissions.hasBlePermissions) onOpenAppDetails else null
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -835,7 +988,7 @@ private fun StepBleLedSetup(
             Button(
                 onClick = onScan,
                 colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
-                modifier = Modifier.height(48.dp)
+                modifier = Modifier.height(46.dp)
             ) {
                 Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -868,7 +1021,6 @@ private fun StepBleLedSetup(
             }
         }
 
-        // Minimum verification test controls
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -877,26 +1029,22 @@ private fun StepBleLedSetup(
                 onClick = { onTestPower(true) },
                 enabled = connectionState == BleConnectionState.CONNECTED,
                 border = BorderStroke(1.dp, BuroCardBorder),
-                modifier = Modifier.weight(1f).height(48.dp)
-            ) {
-                Text("Encender", color = BuroIvory)
-            }
+                modifier = Modifier.weight(1f).height(46.dp)
+            ) { Text("Encender", color = BuroIvory) }
+
             OutlinedButton(
                 onClick = { onTestPower(false) },
                 enabled = connectionState == BleConnectionState.CONNECTED,
                 border = BorderStroke(1.dp, BuroCardBorder),
-                modifier = Modifier.weight(1f).height(48.dp)
-            ) {
-                Text("Apagar", color = BuroIvory)
-            }
+                modifier = Modifier.weight(1f).height(46.dp)
+            ) { Text("Apagar", color = BuroIvory) }
+
             OutlinedButton(
                 onClick = onTestColor,
                 enabled = connectionState == BleConnectionState.CONNECTED,
                 border = BorderStroke(1.dp, BuroCardBorder),
-                modifier = Modifier.weight(1f).height(48.dp)
-            ) {
-                Text("Color cálido", color = BuroAmber)
-            }
+                modifier = Modifier.weight(1f).height(46.dp)
+            ) { Text("Color cálido", color = BuroAmber) }
         }
 
         if (writableChars.isNotEmpty()) {
@@ -935,25 +1083,18 @@ private fun StepBleLedSetup(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 90.dp, max = 140.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF06080D))
-                .border(1.dp, BuroCardBorder, RoundedCornerShape(12.dp))
-                .padding(10.dp)
-        ) {
-            if (logs.isEmpty()) {
-                Text(
-                    text = "Aquí se mostrarán los servicios GATT y el resultado real de la prueba.",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    color = BuroMuted
-                )
-            } else {
+        if (logs.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 70.dp, max = 110.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF06080D))
+                    .border(1.dp, BuroCardBorder, RoundedCornerShape(12.dp))
+                    .padding(10.dp)
+            ) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(logs.takeLast(25)) { entry ->
+                    items(logs.takeLast(20)) { entry ->
                         Text(
                             text = "${entry.timestamp} ${entry.message}",
                             fontFamily = FontFamily.Monospace,
@@ -965,24 +1106,249 @@ private fun StepBleLedSetup(
             }
         }
 
-        if (!hasCompletedTest) {
-            Row(
+        if (!permissions.hasBlePermissions || !hasCompletedTest) {
+            SkipRow(
+                skipped = skippedBle,
+                skipLabel = "Omitir por ahora (configurar tira LED después)",
+                onSkip = onSkipBle
+            )
+        }
+    }
+
+    SetupSectionCard(title = "Actualización OTA desde GitHub") {
+        PermissionActionRow(
+            label = "Instalar apps desconocidas (para OTA)",
+            granted = permissions.hasInstallUnknownApps,
+            buttonText = "Abrir ajuste",
+            onAction = onOpenUnknownApps
+        )
+
+        OtaStatusRow(
+            otaStatus = otaStatus,
+            onCheckUpdates = onCheckUpdates,
+            onDownloadAndInstall = onDownloadAndInstall
+        )
+
+        if (!permissions.hasInstallUnknownApps) {
+            SkipRow(
+                skipped = skippedOta,
+                skipLabel = "Omitir por ahora (sin permiso de instalación OTA)",
+                onSkip = onSkipOta
+            )
+        }
+    }
+}
+
+@Composable
+private fun SystemOtaAndLogsSection(
+    permissions: PermissionStatusSnapshot,
+    otaStatus: OtaStatus,
+    diagnosticLogs: List<String>,
+    lastCrashSummary: String?,
+    onOpenUnknownApps: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadAndInstall: (RemoteVersionInfo) -> Unit,
+    onResetConfiguration: () -> Unit,
+    onClearLogs: () -> Unit
+) {
+    SetupSectionCard(title = "Versión y actualización OTA") {
+        Text(
+            text = "Instalada: v${BuildConfig.VERSION_NAME} (código ${BuildConfig.VERSION_CODE})",
+            style = MaterialTheme.typography.bodyLarge,
+            color = BuroIvory
+        )
+
+        PermissionActionRow(
+            label = "Instalar apps desconocidas",
+            granted = permissions.hasInstallUnknownApps,
+            buttonText = "Abrir ajuste",
+            onAction = onOpenUnknownApps
+        )
+
+        OtaStatusRow(
+            otaStatus = otaStatus,
+            onCheckUpdates = onCheckUpdates,
+            onDownloadAndInstall = onDownloadAndInstall
+        )
+    }
+
+    SetupSectionCard(title = "Mantenimiento y registro de errores") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = onResetConfiguration,
+                border = BorderStroke(1.dp, BuroError.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("reset_configuration_button")
+            ) {
+                Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = BuroError, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Reiniciar configuración", color = BuroError)
+            }
+
+            OutlinedButton(
+                onClick = onClearLogs,
+                border = BorderStroke(1.dp, BuroCardBorder),
+                modifier = Modifier.height(48.dp)
+            ) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = BuroMuted, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Limpiar log", color = BuroMuted)
+            }
+        }
+
+        if (lastCrashSummary != null) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onToggleAllowPairLater(!allowPairLater) },
-                verticalAlignment = Alignment.CenterVertically
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BuroError.copy(alpha = 0.14f))
+                    .border(1.dp, BuroError.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .padding(10.dp)
             ) {
-                Checkbox(
-                    checked = allowPairLater,
-                    onCheckedChange = onToggleAllowPairLater,
-                    colors = CheckboxDefaults.colors(checkedColor = BuroAmber)
-                )
                 Text(
-                    text = "Configurar la tira LED después",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = BuroMuted
+                    text = lastCrashSummary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    color = BuroError
                 )
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 100.dp, max = 180.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF06080D))
+                .border(1.dp, BuroCardBorder, RoundedCornerShape(12.dp))
+                .padding(10.dp)
+        ) {
+            if (diagnosticLogs.isEmpty()) {
+                Text(
+                    text = "Sin errores registrados.",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = BuroMuted
+                )
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    items(diagnosticLogs.reversed()) { line ->
+                        Text(
+                            text = line,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = if (line.contains("ERROR") || line.contains("CRASH")) BuroError else BuroIvory.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OtaStatusRow(
+    otaStatus: OtaStatus,
+    onCheckUpdates: () -> Unit,
+    onDownloadAndInstall: (RemoteVersionInfo) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val statusText = when (otaStatus) {
+                OtaStatus.Idle -> "Toca 'Buscar actualización' para consultar GitHub."
+                OtaStatus.Checking -> "Consultando GitHub…"
+                is OtaStatus.UpToDate -> "Ya tienes la última versión (v${otaStatus.currentName})."
+                is OtaStatus.UpdateAvailable -> "Disponible v${otaStatus.remote.versionName} (código ${otaStatus.remote.versionCode})."
+                is OtaStatus.Downloading -> "Descargando APK… ${otaStatus.progressPercent}%"
+                is OtaStatus.ReadyToInstall -> "Descarga lista (v${otaStatus.remote.versionName})."
+                is OtaStatus.Error -> otaStatus.message
+            }
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = when (otaStatus) {
+                    is OtaStatus.Error -> BuroError
+                    is OtaStatus.UpdateAvailable -> BuroAmber
+                    is OtaStatus.UpToDate -> BuroSuccess
+                    else -> BuroMuted
+                },
+                modifier = Modifier.weight(1f).padding(end = 10.dp)
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onCheckUpdates,
+                    enabled = otaStatus !is OtaStatus.Checking && otaStatus !is OtaStatus.Downloading,
+                    border = BorderStroke(1.dp, BuroCardBorder),
+                    modifier = Modifier
+                        .height(46.dp)
+                        .testTag("ota_check_button")
+                ) {
+                    Text("Buscar actualización", color = BuroIvory)
+                }
+
+                if (otaStatus is OtaStatus.UpdateAvailable) {
+                    Button(
+                        onClick = { onDownloadAndInstall(otaStatus.remote) },
+                        colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
+                        modifier = Modifier
+                            .height(46.dp)
+                            .testTag("ota_update_button")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Actualizar")
+                    }
+                }
+            }
+        }
+
+        if (otaStatus is OtaStatus.Downloading) {
+            LinearProgressIndicator(
+                progress = { otaStatus.progressPercent / 100f },
+                color = BuroAmber,
+                trackColor = Color.White.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+            )
+        }
+    }
+}
+
+@Composable
+private fun SkipRow(
+    skipped: Boolean,
+    skipLabel: String,
+    onSkip: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (skipped) "Paso omitido por ahora." else "Permiso pendiente.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (skipped) BuroSuccess else BuroMuted
+        )
+        TextButton(
+            onClick = onSkip,
+            modifier = Modifier.height(44.dp)
+        ) {
+            Text(
+                text = if (skipped) "Omitido" else skipLabel,
+                color = BuroAmber,
+                style = MaterialTheme.typography.labelLarge
+            )
         }
     }
 }
