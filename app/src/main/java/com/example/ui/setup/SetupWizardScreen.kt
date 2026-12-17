@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,20 +35,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -60,6 +60,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
@@ -84,13 +86,11 @@ import com.example.model.BleLogEntry
 import com.example.model.BleProtocolVariant
 import com.example.model.BurnInMode
 import com.example.model.BuroSettings
-import com.example.model.DuoCardType
 import com.example.model.LightResponseSpeed
 import com.example.model.MusicTrackState
 import com.example.model.NextAlarmInfo
 import com.example.model.PermissionStatusSnapshot
 import com.example.model.WeatherData
-import com.example.ui.nightstand.iconForDuoType
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroCardBorder
 import com.example.ui.theme.BuroError
@@ -133,7 +133,6 @@ fun SetupWizardScreen(
     onOpenOverlaySettings: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit,
-    onSelectDefaultDuoCard: (DuoCardType) -> Unit,
     onSelectBurnInMode: (BurnInMode) -> Unit,
     onSelectLightSpeed: (LightResponseSpeed) -> Unit,
     onSelectSleepTimeout: (Int) -> Unit,
@@ -196,7 +195,7 @@ fun SetupWizardScreen(
         if (allGranted) {
             blePermError = null
         } else {
-            blePermError = "Permisos Bluetooth denegados. Concédelos o toca 'Ajustes app'."
+            blePermError = "Permisos Bluetooth denegados. Concédelos o toca 'Ajustes'."
         }
     }
 
@@ -232,35 +231,38 @@ fun SetupWizardScreen(
             .fillMaxSize()
             .background(BuroObsidian)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 24.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 820.dp)
+                .widthIn(max = 560.dp)
                 .fillMaxSize()
-                .clip(RoundedCornerShape(26.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(BuroSurface)
-                .border(1.dp, BuroCardBorder, RoundedCornerShape(26.dp))
-                .padding(20.dp),
+                .border(1.dp, BuroCardBorder, RoundedCornerShape(24.dp))
+                .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Header: title, version pill, Pasos / Sistema-OTA switcher, close button
-            Row(
+            // Portrait-adapted two-row Header
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Configuración de Buró",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = BuroIvory
+                            color = BuroIvory,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = Color.White.copy(alpha = 0.08f),
@@ -270,62 +272,9 @@ fun SetupWizardScreen(
                                 text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = BuroMuted,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        repeat(TOTAL_SETUP_STEPS) { idx ->
-                            val active = !showSystemTab && idx == stepIndex
-                            val done = idx < stepIndex
-                            Box(
-                                modifier = Modifier
-                                    .width(if (active) 26.dp else 14.dp)
-                                    .height(5.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            active -> BuroAmber
-                                            done -> BuroAmber.copy(alpha = 0.45f)
-                                            else -> Color.White.copy(alpha = 0.14f)
-                                        }
-                                    )
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val hasUpdateBadge = otaStatus is OtaStatus.UpdateAvailable
-                    OutlinedButton(
-                        onClick = { showSystemTab = !showSystemTab },
-                        border = BorderStroke(
-                            1.dp,
-                            if (showSystemTab || hasUpdateBadge) BuroAmber else BuroCardBorder
-                        ),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("toggle_system_ota_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
-                            contentDescription = null,
-                            tint = if (showSystemTab || hasUpdateBadge) BuroAmber else BuroIvory,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (showSystemTab) "Ver pasos" else if (hasUpdateBadge) "OTA disponible" else "Sistema / OTA",
-                            color = if (showSystemTab || hasUpdateBadge) BuroAmber else BuroIvory,
-                            style = MaterialTheme.typography.labelLarge
-                        )
                     }
 
                     if (settings.isSetupCompleted) {
@@ -341,9 +290,65 @@ fun SetupWizardScreen(
                         }
                     }
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        repeat(TOTAL_SETUP_STEPS) { idx ->
+                            val active = !showSystemTab && idx == stepIndex
+                            val done = idx < stepIndex
+                            Box(
+                                modifier = Modifier
+                                    .width(if (active) 24.dp else 12.dp)
+                                    .height(5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            active -> BuroAmber
+                                            done -> BuroAmber.copy(alpha = 0.45f)
+                                            else -> Color.White.copy(alpha = 0.14f)
+                                        }
+                                    )
+                            )
+                        }
+                    }
+
+                    val hasUpdateBadge = otaStatus is OtaStatus.UpdateAvailable
+                    OutlinedButton(
+                        onClick = { showSystemTab = !showSystemTab },
+                        border = BorderStroke(
+                            1.dp,
+                            if (showSystemTab || hasUpdateBadge) BuroAmber else BuroCardBorder
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(44.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("toggle_system_ota_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = if (showSystemTab || hasUpdateBadge) BuroAmber else BuroIvory,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (showSystemTab) "Ver pasos" else if (hasUpdateBadge) "OTA lista" else "Sistema / OTA",
+                            color = if (showSystemTab || hasUpdateBadge) BuroAmber else BuroIvory,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             }
 
-            // Body: either System/OTA panel or Step-by-Step wizard
+            // Scrollable Body
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -358,9 +363,18 @@ fun SetupWizardScreen(
                         otaStatus = otaStatus,
                         diagnosticLogs = diagnosticLogs,
                         lastCrashSummary = lastCrashSummary,
+                        bleConnectionState = bleConnectionState,
+                        bleWritableChars = bleWritableChars,
+                        bleSelectedWriteChar = bleSelectedWriteChar,
+                        bleProtocol = bleProtocol,
+                        bleLogs = bleLogs,
                         onOpenUnknownApps = onOpenInstallUnknownAppsSettings,
                         onCheckUpdates = onCheckOtaUpdates,
                         onDownloadAndInstall = onDownloadAndInstallOta,
+                        onSelectBleWriteChar = onSelectBleWriteChar,
+                        onSelectBleProtocol = onSelectBleProtocol,
+                        onTestLedPower = onTestLedPower,
+                        onTestLedWarmColor = onTestLedWarmColor,
                         onResetConfiguration = {
                             showSystemTab = false
                             onResetConfiguration()
@@ -386,10 +400,8 @@ fun SetupWizardScreen(
                             onSkip = onSkipAutoDock
                         )
 
-                        1 -> StepDuoAndBurnIn(
-                            selectedCard = settings.defaultDuoCard,
+                        1 -> StepBurnInAndDuoInfo(
                             burnInMode = settings.burnInMode,
-                            onSelectCard = onSelectDefaultDuoCard,
                             onSelectBurnIn = onSelectBurnInMode
                         )
 
@@ -447,10 +459,6 @@ fun SetupWizardScreen(
                             permissions = permissions,
                             connectionState = bleConnectionState,
                             devices = bleDevices,
-                            writableChars = bleWritableChars,
-                            selectedWriteChar = bleSelectedWriteChar,
-                            protocol = bleProtocol,
-                            logs = bleLogs,
                             bleError = blePermError ?: bleLastError,
                             hasCompletedTest = hasCompletedLedTest,
                             skippedBle = settings.skippedBle,
@@ -469,8 +477,6 @@ fun SetupWizardScreen(
                                 }
                             },
                             onConnectDevice = onConnectBleDevice,
-                            onSelectWriteChar = onSelectBleWriteChar,
-                            onSelectProtocol = onSelectBleProtocol,
                             onTestPower = onTestLedPower,
                             onTestColor = onTestLedWarmColor,
                             onSkipBle = { onSetSkippedBle(true) },
@@ -494,7 +500,7 @@ fun SetupWizardScreen(
                         OutlinedButton(
                             onClick = { onSelectStepIndex(stepIndex - 1) },
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                            modifier = Modifier.height(50.dp)
+                            modifier = Modifier.height(48.dp)
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = BuroIvory)
                             Spacer(modifier = Modifier.width(6.dp))
@@ -513,7 +519,7 @@ fun SetupWizardScreen(
                                 contentColor = BuroObsidian
                             ),
                             modifier = Modifier
-                                .height(50.dp)
+                                .height(48.dp)
                                 .testTag("setup_next_button")
                         ) {
                             Text("Siguiente")
@@ -529,7 +535,7 @@ fun SetupWizardScreen(
                                 contentColor = BuroObsidian
                             ),
                             modifier = Modifier
-                                .height(52.dp)
+                                .height(50.dp)
                                 .testTag("launch_nightstand_button")
                         ) {
                             Text("Lanzar modo buró", fontWeight = FontWeight.SemiBold)
@@ -552,7 +558,7 @@ private fun SetupSectionCard(
             .clip(RoundedCornerShape(18.dp))
             .background(BuroSurfaceElevated)
             .border(1.dp, BuroCardBorder, RoundedCornerShape(18.dp))
-            .padding(16.dp),
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(text = title, style = MaterialTheme.typography.titleLarge, color = BuroIvory)
@@ -569,18 +575,17 @@ private fun PermissionActionRow(
     secondaryButtonText: String? = null,
     onSecondaryAction: (() -> Unit)? = null
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(Color.White.copy(alpha = 0.04f))
             .border(1.dp, BuroCardBorder, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -590,7 +595,7 @@ private fun PermissionActionRow(
                 tint = if (granted) BuroSuccess else BuroAmber,
                 modifier = Modifier.size(20.dp)
             )
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.bodyLarge, color = BuroIvory)
                 Text(
                     text = if (granted) "Concedido" else "Falta",
@@ -600,15 +605,23 @@ private fun PermissionActionRow(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             if (secondaryButtonText != null && onSecondaryAction != null) {
                 OutlinedButton(
                     onClick = onSecondaryAction,
                     border = BorderStroke(1.dp, BuroCardBorder),
-                    modifier = Modifier.height(44.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier
+                        .height(44.dp)
+                        .minimumInteractiveComponentSize()
                 ) {
                     Text(secondaryButtonText, color = BuroIvory, style = MaterialTheme.typography.labelMedium)
                 }
+                Spacer(modifier = Modifier.width(8.dp))
             }
             Button(
                 onClick = onAction,
@@ -616,7 +629,10 @@ private fun PermissionActionRow(
                     containerColor = if (granted) Color.White.copy(alpha = 0.12f) else BuroAmber,
                     contentColor = if (granted) BuroIvory else BuroObsidian
                 ),
-                modifier = Modifier.height(44.dp)
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                modifier = Modifier
+                    .height(44.dp)
+                    .minimumInteractiveComponentSize()
             ) {
                 Text(if (granted) "Revisar" else buttonText, style = MaterialTheme.typography.labelLarge)
             }
@@ -693,7 +709,7 @@ private fun StepDockActivation(
         if (autoDockEnabled && (!permissions.hasPostNotifications || (!permissions.hasOverlayPermission && !permissions.isDreamServiceEnabled))) {
             SkipRow(
                 skipped = skipped,
-                skipLabel = "Omitir por ahora (solo apertura manual)",
+                skipLabel = "Omitir por ahora",
                 onSkip = onSkip
             )
         }
@@ -701,48 +717,21 @@ private fun StepDockActivation(
 }
 
 @Composable
-private fun StepDuoAndBurnIn(
-    selectedCard: DuoCardType,
+private fun StepBurnInAndDuoInfo(
     burnInMode: BurnInMode,
-    onSelectCard: (DuoCardType) -> Unit,
     onSelectBurnIn: (BurnInMode) -> Unit
 ) {
-    SetupSectionCard(title = "2. Tarjeta inicial del Duo") {
+    SetupSectionCard(title = "2. Protección anti-quemadura AMOLED") {
+        Text(
+            text = "Aplica un leve desplazamiento de píxeles cada minuto y malla muy tenue para proteger la pantalla AMOLED.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = BuroMuted
+        )
+
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            DuoCardType.entries.forEach { card ->
-                val selected = card == selectedCard
-                Surface(
-                    onClick = { onSelectCard(card) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
-                    border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
-                    modifier = Modifier.height(52.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = iconForDuoType(card),
-                            contentDescription = null,
-                            tint = if (selected) BuroAmber else BuroIvory,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(card.label, color = if (selected) BuroAmber else BuroIvory)
-                    }
-                }
-            }
-        }
-    }
-
-    SetupSectionCard(title = "Protección anti-quemadura AMOLED") {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             BurnInMode.entries.forEach { mode ->
                 val selected = mode == burnInMode
                 Surface(
@@ -765,6 +754,14 @@ private fun StepDuoAndBurnIn(
             }
         }
     }
+
+    SetupSectionCard(title = "Tarjetas en modo Duo") {
+        Text(
+            text = "En modo Duo la hora queda fija a la izquierda. Desliza arriba o abajo sobre la tarjeta derecha para alternar Clima, Música, Alarma, Luces y Dormir.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = BuroMuted
+        )
+    }
 }
 
 @Composable
@@ -777,7 +774,10 @@ private fun StepLightSensorAndSleep(
     onSelectSleepMinutes: (Int) -> Unit
 ) {
     SetupSectionCard(title = "3. Respuesta al cambio de luz") {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             LightResponseSpeed.entries.forEach { speed ->
                 val selected = speed == selectedSpeed
                 Surface(
@@ -817,8 +817,11 @@ private fun StepLightSensorAndSleep(
         }
     }
 
-    SetupSectionCard(title = "Tiempo en oscuridad antes de modo dormir") {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    SetupSectionCard(title = "Tiempo en oscuridad antes de dormir") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             listOf(1, 2, 3, 5).forEach { mins ->
                 val selected = mins == sleepMinutes
                 Surface(
@@ -854,7 +857,7 @@ private fun StepMusicAndWeather(
     onTestWeather: () -> Unit,
     onSkip: () -> Unit
 ) {
-    SetupSectionCard(title = "4. Música (carátula real y EQ) y Clima") {
+    SetupSectionCard(title = "4. Música y Clima") {
         PermissionActionRow(
             label = "Acceso a notificaciones (Música del sistema)",
             granted = permissions.hasNotificationListenerAccess,
@@ -893,7 +896,7 @@ private fun StepMusicAndWeather(
         if (!permissions.hasNotificationListenerAccess || !permissions.hasCoarseLocation) {
             SkipRow(
                 skipped = skipped,
-                skipLabel = "Omitir por ahora (usar datos de ejemplo)",
+                skipLabel = "Omitir por ahora",
                 onSkip = onSkip
             )
         }
@@ -930,7 +933,7 @@ private fun StepAlarmCheck(
         if (!nextAlarm.isEnabled) {
             SkipRow(
                 skipped = skipped,
-                skipLabel = "Omitir por ahora (sin alarma activa)",
+                skipLabel = "Omitir por ahora",
                 onSkip = onSkip
             )
         }
@@ -942,10 +945,6 @@ private fun StepBleLedAndOtaPermissions(
     permissions: PermissionStatusSnapshot,
     connectionState: BleConnectionState,
     devices: List<BleDiscoveredDevice>,
-    writableChars: List<BleGattCharInfo>,
-    selectedWriteChar: String?,
-    protocol: BleProtocolVariant,
-    logs: List<BleLogEntry>,
     bleError: String?,
     hasCompletedTest: Boolean,
     skippedBle: Boolean,
@@ -955,8 +954,6 @@ private fun StepBleLedAndOtaPermissions(
     onOpenAppDetails: () -> Unit,
     onScan: () -> Unit,
     onConnectDevice: (String, String) -> Unit,
-    onSelectWriteChar: (String) -> Unit,
-    onSelectProtocol: (BleProtocolVariant) -> Unit,
     onTestPower: (Boolean) -> Unit,
     onTestColor: () -> Unit,
     onSkipBle: () -> Unit,
@@ -975,25 +972,22 @@ private fun StepBleLedAndOtaPermissions(
             onSecondaryAction = if (!permissions.hasBlePermissions) onOpenAppDetails else null
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        StatusBadge(
+            ok = connectionState == BleConnectionState.CONNECTED && hasCompletedTest,
+            okText = "Conectada y verificada",
+            pendingText = connectionState.label
+        )
+
+        Button(
+            onClick = onScan,
+            colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
         ) {
-            StatusBadge(
-                ok = connectionState == BleConnectionState.CONNECTED && hasCompletedTest,
-                okText = "Conectada y verificada",
-                pendingText = connectionState.label
-            )
-            Button(
-                onClick = onScan,
-                colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
-                modifier = Modifier.height(46.dp)
-            ) {
-                Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Buscar BJ_LED_M")
-            }
+            Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Buscar BJ_LED_M")
         }
 
         if (bleError != null) {
@@ -1002,7 +996,9 @@ private fun StepBleLedAndOtaPermissions(
 
         if (devices.isNotEmpty() && connectionState != BleConnectionState.CONNECTED) {
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 devices.take(5).forEach { dev ->
@@ -1011,7 +1007,7 @@ private fun StepBleLedAndOtaPermissions(
                         shape = RoundedCornerShape(10.dp),
                         color = Color.White.copy(alpha = 0.08f),
                         border = BorderStroke(1.dp, BuroCardBorder),
-                        modifier = Modifier.height(42.dp)
+                        modifier = Modifier.height(44.dp)
                     ) {
                         Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                             Text("${dev.name} (${dev.rssi})", color = BuroIvory, style = MaterialTheme.typography.labelLarge)
@@ -1038,78 +1034,25 @@ private fun StepBleLedAndOtaPermissions(
                 border = BorderStroke(1.dp, BuroCardBorder),
                 modifier = Modifier.weight(1f).height(46.dp)
             ) { Text("Apagar", color = BuroIvory) }
-
-            OutlinedButton(
-                onClick = onTestColor,
-                enabled = connectionState == BleConnectionState.CONNECTED,
-                border = BorderStroke(1.dp, BuroCardBorder),
-                modifier = Modifier.weight(1f).height(46.dp)
-            ) { Text("Color cálido", color = BuroAmber) }
         }
 
-        if (writableChars.isNotEmpty()) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BleProtocolVariant.entries.forEach { variant ->
-                    val selected = variant == protocol
-                    Surface(
-                        onClick = { onSelectProtocol(variant) },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
-                        border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
-                        modifier = Modifier.height(38.dp)
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                            Text(variant.label, style = MaterialTheme.typography.labelMedium, color = BuroIvory)
-                        }
-                    }
-                }
-                writableChars.forEach { ch ->
-                    val selected = ch.uuid.equals(selectedWriteChar, ignoreCase = true)
-                    Surface(
-                        onClick = { onSelectWriteChar(ch.uuid) },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) BuroSuccess.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
-                        border = BorderStroke(1.dp, if (selected) BuroSuccess else BuroCardBorder),
-                        modifier = Modifier.height(38.dp)
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                            Text(ch.uuid.take(8).uppercase(), style = MaterialTheme.typography.labelMedium, color = BuroIvory)
-                        }
-                    }
-                }
-            }
-        }
+        OutlinedButton(
+            onClick = onTestColor,
+            enabled = connectionState == BleConnectionState.CONNECTED,
+            border = BorderStroke(1.dp, BuroCardBorder),
+            modifier = Modifier.fillMaxWidth().height(46.dp)
+        ) { Text("Probar color cálido", color = BuroAmber) }
 
-        if (logs.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 70.dp, max = 110.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF06080D))
-                    .border(1.dp, BuroCardBorder, RoundedCornerShape(12.dp))
-                    .padding(10.dp)
-            ) {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(logs.takeLast(20)) { entry ->
-                        Text(
-                            text = "${entry.timestamp} ${entry.message}",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            color = if (entry.isError) BuroError else BuroIvory.copy(alpha = 0.85f)
-                        )
-                    }
-                }
-            }
-        }
+        Text(
+            text = "Protocolo MohuanLED (69 96) · característica 0000EE01",
+            style = MaterialTheme.typography.labelMedium,
+            color = BuroMuted
+        )
 
         if (!permissions.hasBlePermissions || !hasCompletedTest) {
             SkipRow(
                 skipped = skippedBle,
-                skipLabel = "Omitir por ahora (configurar tira LED después)",
+                skipLabel = "Omitir por ahora",
                 onSkip = onSkipBle
             )
         }
@@ -1132,7 +1075,7 @@ private fun StepBleLedAndOtaPermissions(
         if (!permissions.hasInstallUnknownApps) {
             SkipRow(
                 skipped = skippedOta,
-                skipLabel = "Omitir por ahora (sin permiso de instalación OTA)",
+                skipLabel = "Omitir por ahora",
                 onSkip = onSkipOta
             )
         }
@@ -1145,12 +1088,23 @@ private fun SystemOtaAndLogsSection(
     otaStatus: OtaStatus,
     diagnosticLogs: List<String>,
     lastCrashSummary: String?,
+    bleConnectionState: BleConnectionState,
+    bleWritableChars: List<BleGattCharInfo>,
+    bleSelectedWriteChar: String?,
+    bleProtocol: BleProtocolVariant,
+    bleLogs: List<BleLogEntry>,
     onOpenUnknownApps: () -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadAndInstall: (RemoteVersionInfo) -> Unit,
+    onSelectBleWriteChar: (String) -> Unit,
+    onSelectBleProtocol: (BleProtocolVariant) -> Unit,
+    onTestLedPower: (Boolean) -> Unit,
+    onTestLedWarmColor: () -> Unit,
     onResetConfiguration: () -> Unit,
     onClearLogs: () -> Unit
 ) {
+    var showBleAdvanced by remember { mutableStateOf(false) }
+
     SetupSectionCard(title = "Versión y actualización OTA") {
         Text(
             text = "Instalada: v${BuildConfig.VERSION_NAME} (código ${BuildConfig.VERSION_CODE})",
@@ -1172,16 +1126,147 @@ private fun SystemOtaAndLogsSection(
         )
     }
 
-    SetupSectionCard(title = "Mantenimiento y registro de errores") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+    // Advanced BLE troubleshooting (characteristic selector, ON/OFF probes, live GATT log)
+    SetupSectionCard(title = "Avanzado") {
+        Surface(
+            onClick = { showBleAdvanced = !showBleAdvanced },
+            shape = RoundedCornerShape(12.dp),
+            color = Color.White.copy(alpha = 0.05f),
+            border = BorderStroke(1.dp, BuroCardBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("ble_advanced_toggle")
         ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = BuroAmber, modifier = Modifier.size(18.dp))
+                    Text("Diagnóstico BLE (BJ_LED_M)", style = MaterialTheme.typography.labelLarge, color = BuroIvory)
+                }
+                Icon(
+                    imageVector = if (showBleAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = BuroMuted
+                )
+            }
+        }
+
+        if (showBleAdvanced) {
+            Text(
+                text = "Estado: ${bleConnectionState.label} · Característica fija por defecto: 0000EE01",
+                style = MaterialTheme.typography.bodyMedium,
+                color = BuroMuted
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BleProtocolVariant.entries.forEach { variant ->
+                    val selected = variant == bleProtocol
+                    Surface(
+                        onClick = { onSelectBleProtocol(variant) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                        border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
+                        modifier = Modifier.height(42.dp)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text(variant.label, style = MaterialTheme.typography.labelMedium, color = BuroIvory)
+                        }
+                    }
+                }
+                bleWritableChars.forEach { ch ->
+                    val selected = ch.uuid.equals(bleSelectedWriteChar, ignoreCase = true)
+                    Surface(
+                        onClick = { onSelectBleWriteChar(ch.uuid) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) BuroSuccess.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                        border = BorderStroke(1.dp, if (selected) BuroSuccess else BuroCardBorder),
+                        modifier = Modifier.height(42.dp)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "${ch.uuid.take(8).uppercase()} (${ch.propertiesText})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) BuroSuccess else BuroIvory
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { onTestLedPower(true) },
+                    border = BorderStroke(1.dp, BuroCardBorder),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) { Text("Probar ON", style = MaterialTheme.typography.labelMedium, color = BuroIvory) }
+
+                OutlinedButton(
+                    onClick = { onTestLedPower(false) },
+                    border = BorderStroke(1.dp, BuroCardBorder),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) { Text("Probar OFF", style = MaterialTheme.typography.labelMedium, color = BuroIvory) }
+
+                OutlinedButton(
+                    onClick = onTestLedWarmColor,
+                    border = BorderStroke(1.dp, BuroCardBorder),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) { Text("Ámbar", style = MaterialTheme.typography.labelMedium, color = BuroAmber) }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 90.dp, max = 160.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF06080D))
+                    .border(1.dp, BuroCardBorder, RoundedCornerShape(12.dp))
+                    .padding(10.dp)
+            ) {
+                if (bleLogs.isEmpty()) {
+                    Text(
+                        text = "Log BLE vacío.",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = BuroMuted
+                    )
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        items(bleLogs.takeLast(40).reversed()) { entry ->
+                            Text(
+                                text = "${entry.timestamp} ${entry.message}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = if (entry.isError) BuroError else BuroIvory.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    SetupSectionCard(title = "Mantenimiento y registro de errores") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = onResetConfiguration,
                 border = BorderStroke(1.dp, BuroError.copy(alpha = 0.6f)),
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .height(48.dp)
                     .testTag("reset_configuration_button")
             ) {
@@ -1193,7 +1278,7 @@ private fun SystemOtaAndLogsSection(
             OutlinedButton(
                 onClick = onClearLogs,
                 border = BorderStroke(1.dp, BuroCardBorder),
-                modifier = Modifier.height(48.dp)
+                modifier = Modifier.fillMaxWidth().height(46.dp)
             ) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = BuroMuted, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1258,57 +1343,54 @@ private fun OtaStatusRow(
     onCheckUpdates: () -> Unit,
     onDownloadAndInstall: (RemoteVersionInfo) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val statusText = when (otaStatus) {
+            OtaStatus.Idle -> "Toca 'Buscar actualización' para consultar GitHub."
+            OtaStatus.Checking -> "Consultando GitHub…"
+            is OtaStatus.UpToDate -> "Ya tienes la última versión (v${otaStatus.currentName})."
+            is OtaStatus.UpdateAvailable -> "Disponible v${otaStatus.remote.versionName} (código ${otaStatus.remote.versionCode})."
+            is OtaStatus.Downloading -> "Descargando APK… ${otaStatus.progressPercent}%"
+            is OtaStatus.ReadyToInstall -> "Descarga lista (v${otaStatus.remote.versionName})."
+            is OtaStatus.Error -> otaStatus.message
+        }
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = when (otaStatus) {
+                is OtaStatus.Error -> BuroError
+                is OtaStatus.UpdateAvailable -> BuroAmber
+                is OtaStatus.UpToDate -> BuroSuccess
+                else -> BuroMuted
+            }
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val statusText = when (otaStatus) {
-                OtaStatus.Idle -> "Toca 'Buscar actualización' para consultar GitHub."
-                OtaStatus.Checking -> "Consultando GitHub…"
-                is OtaStatus.UpToDate -> "Ya tienes la última versión (v${otaStatus.currentName})."
-                is OtaStatus.UpdateAvailable -> "Disponible v${otaStatus.remote.versionName} (código ${otaStatus.remote.versionCode})."
-                is OtaStatus.Downloading -> "Descargando APK… ${otaStatus.progressPercent}%"
-                is OtaStatus.ReadyToInstall -> "Descarga lista (v${otaStatus.remote.versionName})."
-                is OtaStatus.Error -> otaStatus.message
+            OutlinedButton(
+                onClick = onCheckUpdates,
+                enabled = otaStatus !is OtaStatus.Checking && otaStatus !is OtaStatus.Downloading,
+                border = BorderStroke(1.dp, BuroCardBorder),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp)
+                    .testTag("ota_check_button")
+            ) {
+                Text("Buscar actualización", color = BuroIvory, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = when (otaStatus) {
-                    is OtaStatus.Error -> BuroError
-                    is OtaStatus.UpdateAvailable -> BuroAmber
-                    is OtaStatus.UpToDate -> BuroSuccess
-                    else -> BuroMuted
-                },
-                modifier = Modifier.weight(1f).padding(end = 10.dp)
-            )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onCheckUpdates,
-                    enabled = otaStatus !is OtaStatus.Checking && otaStatus !is OtaStatus.Downloading,
-                    border = BorderStroke(1.dp, BuroCardBorder),
+            if (otaStatus is OtaStatus.UpdateAvailable) {
+                Button(
+                    onClick = { onDownloadAndInstall(otaStatus.remote) },
+                    colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
                     modifier = Modifier
                         .height(46.dp)
-                        .testTag("ota_check_button")
+                        .testTag("ota_update_button")
                 ) {
-                    Text("Buscar actualización", color = BuroIvory)
-                }
-
-                if (otaStatus is OtaStatus.UpdateAvailable) {
-                    Button(
-                        onClick = { onDownloadAndInstall(otaStatus.remote) },
-                        colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
-                        modifier = Modifier
-                            .height(46.dp)
-                            .testTag("ota_update_button")
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Actualizar")
-                    }
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Actualizar")
                 }
             }
         }
@@ -1342,7 +1424,7 @@ private fun SkipRow(
         )
         TextButton(
             onClick = onSkip,
-            modifier = Modifier.height(44.dp)
+            modifier = Modifier.height(48.dp)
         ) {
             Text(
                 text = if (skipped) "Omitido" else skipLabel,
@@ -1382,30 +1464,33 @@ private fun InlineErrorBox(
     message: String,
     onRetry: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(BuroError.copy(alpha = 0.14f))
             .border(1.dp, BuroError.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
-            color = BuroError,
-            modifier = Modifier.weight(1f).padding(end = 8.dp)
+            color = BuroError
         )
-        OutlinedButton(
-            onClick = onRetry,
-            border = BorderStroke(1.dp, BuroError.copy(alpha = 0.6f)),
-            modifier = Modifier.height(42.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
         ) {
-            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = BuroError, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Reintentar", color = BuroError, style = MaterialTheme.typography.labelMedium)
+            OutlinedButton(
+                onClick = onRetry,
+                border = BorderStroke(1.dp, BuroError.copy(alpha = 0.6f)),
+                modifier = Modifier.height(44.dp)
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = BuroError, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Reintentar", color = BuroError, style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }

@@ -53,6 +53,7 @@ class SettingsRepository(private val context: Context) {
         val SAVED_LED_WRITE_CHAR = stringPreferencesKey("saved_led_write_char")
         val LED_PROTOCOL = stringPreferencesKey("led_protocol")
         val LED_COLOR_ARGB = intPreferencesKey("led_color_argb")
+        val LED_SECONDARY_COLOR_ARGB = intPreferencesKey("led_secondary_color_argb")
         val LED_BRIGHTNESS = floatPreferencesKey("led_brightness")
     }
 
@@ -99,11 +100,14 @@ class SettingsRepository(private val context: Context) {
                 skippedOtaPermission = prefs[Keys.SKIPPED_OTA] ?: false,
                 savedLedAddress = prefs[Keys.SAVED_LED_ADDRESS],
                 savedLedName = prefs[Keys.SAVED_LED_NAME],
-                savedLedWriteCharUuid = prefs[Keys.SAVED_LED_WRITE_CHAR],
+                savedLedWriteCharUuid = prefs[Keys.SAVED_LED_WRITE_CHAR]?.takeUnless {
+                    it.startsWith("0000ee02", ignoreCase = true)
+                },
                 ledProtocol = prefs[Keys.LED_PROTOCOL]?.let { name ->
                     BleProtocolVariant.entries.firstOrNull { it.name == name }
                 } ?: BleProtocolVariant.MOHUAN_69_96,
                 ledColorArgb = prefs[Keys.LED_COLOR_ARGB] ?: 0xFFFF9838.toInt(),
+                ledSecondaryColorArgb = prefs[Keys.LED_SECONDARY_COLOR_ARGB] ?: 0xFF64B5F6.toInt(),
                 ledBrightness = (prefs[Keys.LED_BRIGHTNESS] ?: 0.85f).coerceIn(0.05f, 1f)
             )
         }
@@ -207,10 +211,17 @@ class SettingsRepository(private val context: Context) {
         context.buroDataStore.edit { it[Keys.LED_PROTOCOL] = variant.name }
     }
 
-    suspend fun saveLedAppearance(colorArgb: Int, brightness: Float) {
+    suspend fun saveLedAppearance(
+        colorArgb: Int,
+        brightness: Float,
+        secondaryColorArgb: Int? = null
+    ) {
         context.buroDataStore.edit {
             it[Keys.LED_COLOR_ARGB] = colorArgb
             it[Keys.LED_BRIGHTNESS] = brightness
+            if (secondaryColorArgb != null) {
+                it[Keys.LED_SECONDARY_COLOR_ARGB] = secondaryColorArgb
+            }
         }
     }
 }

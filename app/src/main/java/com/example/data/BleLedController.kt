@@ -25,6 +25,7 @@ import com.example.model.BleGattCharInfo
 import com.example.model.BleGattServiceInfo
 import com.example.model.BleLogEntry
 import com.example.model.BleProtocolVariant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,13 +34,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
 class BleLedController(private val context: Context) {
+
+    private data class QueuedBleWrite(
+        val payload: ByteArray,
+        val actionLabel: String,
+        val expectedPowerState: Boolean?,
+        val isEffectFrame: Boolean,
+        val quietLog: Boolean
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val bluetoothManager =
@@ -85,22 +98,27 @@ class BleLedController(private val context: Context) {
 
     private var scanner: BluetoothLeScanner? = null
     private var scanJob: Job? = null
-    private var writeTimeoutJob: Job? = null
     private var activeGatt: BluetoothGatt? = null
     private var preferredSavedCharUuid: String? = null
-    private var awaitingWriteAck = false
-    private var pendingPowerState: Boolean? = null
+    private var hasSessionCharOverride = false
+
+    private val queueMutex = Mutex()
+    private val writeQueue = ArrayDeque<QueuedBleWrite>()
+    private var queueProcessorJob: Job? = null
+    private var activeWriteAck: CompletableDeferred<Int>? = null
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     companion object {
+        // Confirmada en hardware real OPPO Reno7 + BJ_LED_M: escribir en 0000EE01 (EE02 falla aunque retorne éxito).
+        const val FIXED_WRITE_CHAR_PREFIX = "0000ee01"
         private val PREFERRED_CHAR_PREFIXES = listOf(
-            "0000ee02",
-            "0000ee03",
+            FIXED_WRITE_CHAR_PREFIX,
             "0000fff3",
             "0000ffe1",
             "0000ae01",
-            "0000ff01"
+            "0000ee03",
+            "0000ee02"
         )
         private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
@@ -125,7 +143,9 @@ class BleLedController(private val context: Context) {
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
 
     fun applySavedPreferences(writeCharUuid: String?, protocol: BleProtocolVariant) {
-        preferredSavedCharUuid = writeCharUuid
+        preferredSavedCharUuid = writeCharUuid?.takeUnless {
+            it.startsWith("0000ee02", ignoreCase = true)
+        }
         _protocolVariant.value = protocol
     }
 
@@ -137,6 +157,7 @@ class BleLedController(private val context: Context) {
     fun selectWriteCharacteristic(uuid: String) {
         _selectedWriteCharUuid.value = uuid
         preferredSavedCharUuid = uuid
+        hasSessionCharOverride = true
         _lastError.value = null
         appendLog("Característica de escritura seleccionada: ${shortUuid(uuid)}")
     }
@@ -273,8 +294,13 @@ class BleLedController(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     fun disconnect() {
-        writeTimeoutJob?.cancel()
-        awaitingWriteAck = false
+        scope.launch {
+            queueMutex.withLock {
+                writeQueue.clear()
+            }
+            activeWriteAck?.cancel()
+            activeWriteAck = null
+        }
         val gatt = activeGatt
         activeGatt = null
         if (gatt != null && hasBlePermissions()) {
@@ -304,12 +330,23 @@ class BleLedController(private val context: Context) {
                 byteArrayOf(0x7E, 0x04, 0x04, 0x00, 0x00, 0x00, 0xFF.toByte(), 0x00, 0xEF.toByte())
             }
         }
-        pendingPowerState = on
-        return writeBytes(bytes, if (on) "Encender" else "Apagar")
+        return enqueueWrite(
+            QueuedBleWrite(
+                payload = bytes,
+                actionLabel = if (on) "Encender" else "Apagar",
+                expectedPowerState = on,
+                isEffectFrame = false,
+                quietLog = false
+            )
+        )
     }
 
-    fun sendColor(colorArgb: Int, brightness: Float): Boolean {
-        val scale = brightness.coerceIn(0.05f, 1f)
+    fun sendColor(
+        colorArgb: Int,
+        brightness: Float,
+        isEffectFrame: Boolean = false
+    ): Boolean {
+        val scale = brightness.coerceIn(0.03f, 1f)
         val r = (Color.red(colorArgb) * scale).toInt().coerceIn(0, 255)
         val g = (Color.green(colorArgb) * scale).toInt().coerceIn(0, 255)
         val b = (Color.blue(colorArgb) * scale).toInt().coerceIn(0, 255)
@@ -338,24 +375,68 @@ class BleLedController(private val context: Context) {
                 0xEF.toByte()
             )
         }
-        pendingPowerState = true
-        return writeBytes(bytes, "Color RGB($r,$g,$b)")
+        return enqueueWrite(
+            QueuedBleWrite(
+                payload = bytes,
+                actionLabel = "Color RGB($r,$g,$b)",
+                expectedPowerState = true,
+                isEffectFrame = isEffectFrame,
+                quietLog = isEffectFrame
+            )
+        )
+    }
+
+    private fun enqueueWrite(item: QueuedBleWrite): Boolean {
+        if (activeGatt == null || _connectionState.value != BleConnectionState.CONNECTED) {
+            if (!item.isEffectFrame) {
+                val msg = "No se puede enviar '${item.actionLabel}': la tira no está conectada."
+                _lastError.value = msg
+                appendLog(msg, isError = true)
+            }
+            return false
+        }
+
+        scope.launch {
+            queueMutex.withLock {
+                if (item.isEffectFrame) {
+                    // Conflate stale intermediate effect frames so the BLE queue never backs up
+                    writeQueue.removeAll { it.isEffectFrame }
+                }
+                if (writeQueue.size < 24) {
+                    writeQueue.addLast(item)
+                }
+            }
+            ensureQueueProcessorRunning()
+        }
+        return true
+    }
+
+    private fun ensureQueueProcessorRunning() {
+        if (queueProcessorJob?.isActive == true) return
+        queueProcessorJob = scope.launch {
+            while (isActive) {
+                val nextItem = queueMutex.withLock {
+                    if (writeQueue.isEmpty()) null else writeQueue.removeFirst()
+                } ?: break
+
+                executeSerializedWrite(nextItem)
+                // Brief inter-frame pacing for BJ_LED_M firmware stability
+                delay(45L)
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
-    private fun writeBytes(payload: ByteArray, actionLabel: String): Boolean {
+    private suspend fun executeSerializedWrite(item: QueuedBleWrite) {
         val gatt = activeGatt
         if (gatt == null || _connectionState.value != BleConnectionState.CONNECTED) {
-            val msg = "No se puede enviar '$actionLabel': la tira no está conectada."
-            _lastError.value = msg
-            appendLog(msg, isError = true)
-            return false
+            return
         }
         if (!hasBlePermissions()) {
             val msg = "Sin permiso BLUETOOTH_CONNECT para escribir."
             _lastError.value = msg
             appendLog(msg, isError = true)
-            return false
+            return
         }
 
         val targetUuid = _selectedWriteCharUuid.value
@@ -367,7 +448,7 @@ class BleLedController(private val context: Context) {
             val msg = "No hay característica de escritura válida seleccionada."
             _lastError.value = msg
             appendLog(msg, isError = true)
-            return false
+            return
         }
 
         val props = targetChar.properties
@@ -379,43 +460,62 @@ class BleLedController(private val context: Context) {
             else -> BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         }
 
-        val hex = payload.joinToString(" ") { "%02X".format(it) }
-        appendLog("TX ($actionLabel) -> [$hex] en ${shortUuid(targetChar.uuid.toString())}")
+        val hex = item.payload.joinToString(" ") { "%02X".format(it) }
+        if (!item.quietLog) {
+            appendLog("TX (${item.actionLabel}) -> [$hex] en ${shortUuid(targetChar.uuid.toString())}")
+        }
 
-        awaitingWriteAck = true
+        val ack = CompletableDeferred<Int>()
+        activeWriteAck = ack
         _lastError.value = null
 
-        val initiated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeCharacteristic(targetChar, payload, writeType) ==
-                BluetoothGatt.GATT_SUCCESS
-        } else {
-            @Suppress("DEPRECATION")
-            targetChar.writeType = writeType
-            @Suppress("DEPRECATION")
-            targetChar.value = payload
-            @Suppress("DEPRECATION")
-            gatt.writeCharacteristic(targetChar)
-        }
+        val initiated = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                gatt.writeCharacteristic(targetChar, item.payload, writeType) ==
+                    BluetoothGatt.GATT_SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                targetChar.writeType = writeType
+                @Suppress("DEPRECATION")
+                targetChar.value = item.payload
+                @Suppress("DEPRECATION")
+                gatt.writeCharacteristic(targetChar)
+            }
+        }.getOrDefault(false)
 
         if (!initiated) {
-            awaitingWriteAck = false
-            val msg = "Android rechazó la escritura en ${shortUuid(targetChar.uuid.toString())}. Prueba otra característica."
+            activeWriteAck = null
+            val msg = "Android rechazó la escritura en ${shortUuid(targetChar.uuid.toString())}."
             _lastError.value = msg
             appendLog(msg, isError = true)
-            return false
+            return
         }
 
-        writeTimeoutJob?.cancel()
-        writeTimeoutJob = scope.launch {
-            delay(2_500L)
-            if (awaitingWriteAck) {
-                awaitingWriteAck = false
-                val msg = "Sin confirmación GATT tras enviar '$actionLabel'. Selecciona otra característica o protocolo."
+        val status = withTimeoutOrNull(1_800L) { ack.await() }
+        if (activeWriteAck === ack) {
+            activeWriteAck = null
+        }
+
+        when {
+            status == BluetoothGatt.GATT_SUCCESS -> {
+                item.expectedPowerState?.let { _isLedPowerOn.value = it }
+                _hasCompletedMinimalTest.value = true
+                _lastError.value = null
+                if (!item.quietLog) {
+                    appendLog("RX <- GATT_SUCCESS en ${shortUuid(targetChar.uuid.toString())}")
+                }
+            }
+            status != null -> {
+                val msg = "Error de escritura GATT (status $status) en ${shortUuid(targetChar.uuid.toString())}."
+                _lastError.value = msg
+                appendLog(msg, isError = true)
+            }
+            else -> {
+                val msg = "Tiempo de espera agotado tras '${item.actionLabel}' en ${shortUuid(targetChar.uuid.toString())}."
                 _lastError.value = msg
                 appendLog(msg, isError = true)
             }
         }
-        return true
     }
 
     private val scanCallback = object : ScanCallback() {
@@ -550,7 +650,6 @@ class BleLedController(private val context: Context) {
                 _services.value = serviceInfos
                 _writableCharacteristics.value = writables
 
-                // Enable notifications on first notify char if present
                 notifyCandidate?.let { ch ->
                     runCatching {
                         gatt.setCharacteristicNotification(ch, true)
@@ -575,13 +674,22 @@ class BleLedController(private val context: Context) {
                     return@launch
                 }
 
-                val preferred = writables.firstOrNull {
-                    it.uuid.equals(preferredSavedCharUuid, ignoreCase = true)
-                } ?: writables.firstOrNull { ch ->
-                    PREFERRED_CHAR_PREFIXES.any { prefix ->
-                        ch.uuid.startsWith(prefix, ignoreCase = true)
-                    }
-                } ?: writables.first()
+                // Always select 0000EE01 first unless explicitly overridden in Avanzado during this session
+                val fixedEe01 = writables.firstOrNull {
+                    it.uuid.startsWith(FIXED_WRITE_CHAR_PREFIX, ignoreCase = true)
+                }
+                val savedNonEe02 = preferredSavedCharUuid?.let { saved ->
+                    writables.firstOrNull { it.uuid.equals(saved, ignoreCase = true) }
+                }
+                val preferred = if (hasSessionCharOverride && savedNonEe02 != null) {
+                    savedNonEe02
+                } else {
+                    fixedEe01 ?: savedNonEe02 ?: writables.firstOrNull { ch ->
+                        PREFERRED_CHAR_PREFIXES.any { prefix ->
+                            ch.uuid.startsWith(prefix, ignoreCase = true)
+                        }
+                    } ?: writables.first()
+                }
 
                 _selectedWriteCharUuid.value = preferred.uuid
                 _connectionState.value = BleConnectionState.CONNECTED
@@ -596,20 +704,7 @@ class BleLedController(private val context: Context) {
             status: Int
         ) {
             scope.launch {
-                writeTimeoutJob?.cancel()
-                awaitingWriteAck = false
-                if (status == BluetoothGatt.GATT_SUCCESS) {
-                    pendingPowerState?.let { _isLedPowerOn.value = it }
-                    pendingPowerState = null
-                    _hasCompletedMinimalTest.value = true
-                    _lastError.value = null
-                    appendLog("RX <- GATT_SUCCESS en ${shortUuid(characteristic.uuid.toString())}")
-                } else {
-                    pendingPowerState = null
-                    val msg = "Error de escritura GATT (status $status) en ${shortUuid(characteristic.uuid.toString())}. Prueba otra característica."
-                    _lastError.value = msg
-                    appendLog(msg, isError = true)
-                }
+                activeWriteAck?.complete(status)
             }
         }
 

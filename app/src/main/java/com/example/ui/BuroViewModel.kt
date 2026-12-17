@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -15,6 +16,7 @@ import com.example.data.AlarmRepository
 import com.example.data.AmbientLightController
 import com.example.data.AppDiagnosticLogger
 import com.example.data.BleLedController
+import com.example.data.LyricsRepository
 import com.example.data.MediaSessionRepository
 import com.example.data.OtaStatus
 import com.example.data.OtaUpdateRepository
@@ -26,7 +28,10 @@ import com.example.model.BleProtocolVariant
 import com.example.model.BurnInMode
 import com.example.model.BuroSettings
 import com.example.model.DuoCardType
+import com.example.model.LedEffectSpeed
+import com.example.model.LedEffectType
 import com.example.model.LightResponseSpeed
+import com.example.model.LyricsState
 import com.example.model.NextAlarmInfo
 import com.example.model.PermissionStatusSnapshot
 import com.example.model.WeatherData
@@ -38,6 +43,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -45,6 +52,10 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
 
 class BuroViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -54,6 +65,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     val weatherRepo = WeatherRepository(appContext)
     val alarmRepo = AlarmRepository(appContext)
     val mediaRepo = MediaSessionRepository(appContext)
+    val lyricsRepo = LyricsRepository()
     val bleController = BleLedController(appContext)
     val otaRepo = OtaUpdateRepository(appContext)
 
@@ -99,8 +111,22 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private val _sleepTimerRemainingSec = MutableStateFlow<Int?>(null)
     val sleepTimerRemainingSec: StateFlow<Int?> = _sleepTimerRemainingSec.asStateFlow()
 
+    private val _activeLedEffect = MutableStateFlow(LedEffectType.NONE)
+    val activeLedEffect: StateFlow<LedEffectType> = _activeLedEffect.asStateFlow()
+
+    private val _ledEffectSpeed = MutableStateFlow(LedEffectSpeed.MEDIUM)
+    val ledEffectSpeed: StateFlow<LedEffectSpeed> = _ledEffectSpeed.asStateFlow()
+
+    private val _lyricsState = MutableStateFlow(LyricsState())
+    val lyricsState: StateFlow<LyricsState> = _lyricsState.asStateFlow()
+
+    private val _showLyricsView = MutableStateFlow(false)
+    val showLyricsView: StateFlow<Boolean> = _showLyricsView.asStateFlow()
+
     private var ledTimerJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var ledEffectJob: Job? = null
+    private var lyricsFetchJob: Job? = null
     private var hasInitializedDuoCard = false
     private var lastAutoReconnectAddress: String? = null
     private var hasCheckedOtaThisConfigOpen = false
@@ -138,6 +164,21 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                     DockMonitorService.stop(appContext)
                 }
             }
+        }
+
+        // Fetch lyrics automatically when active track title/artist changes
+        viewModelScope.launch {
+            musicState
+                .map { Triple(it.title, it.artist, it.isSampleData) }
+                .distinctUntilChanged()
+                .collect { (title, artist, isSample) ->
+                    lyricsFetchJob?.cancel()
+                    lyricsFetchJob = launch {
+                        val key = "${title.replace(" (Demo)", "").trim()}|${artist.substringBefore("—").trim()}"
+                        _lyricsState.value = LyricsState(trackKey = key, isLoading = !isSample)
+                        _lyricsState.value = lyricsRepo.fetchLyrics(title, artist, isSample)
+                    }
+                }
         }
 
         // Minute-aligned clock, date, sky phase, alarm countdown, and anti-burn-in ticker
@@ -208,6 +249,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        ledEffectJob?.cancel()
         ambientLightController.stop()
         mediaRepo.stopObserving()
         bleController.disconnect()
@@ -301,6 +343,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetConfiguration() {
         viewModelScope.launch {
+            stopLedEffect()
             DockMonitorService.stop(appContext)
             bleController.disconnect()
             _setupStepIndex.value = 0
@@ -373,6 +416,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             settingsRepo.setSkippedBle(skipped)
             if (skipped) {
+                stopLedEffect()
                 bleController.disconnect()
                 AppDiagnosticLogger.logInfo("Bluetooth BLE", "Paso omitido por el usuario.")
             }
@@ -473,8 +517,11 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     fun togglePlayPause() = mediaRepo.togglePlayPause()
     fun skipNext() = mediaRepo.skipToNext()
     fun skipPrevious() = mediaRepo.skipToPrevious()
+    fun toggleLyricsView() {
+        _showLyricsView.value = !_showLyricsView.value
+    }
 
-    // --- BLE LED Controls ---
+    // --- BLE LED Controls & Software Effects ---
 
     fun scanAndPairLed() {
         bleController.startScanForBjLed()
@@ -504,6 +551,10 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendLedPower(on: Boolean) {
+        if (!on) {
+            stopLedEffect()
+            cancelLedOffTimer()
+        }
         val addr = bleController.connectedDeviceAddress.value
         val name = bleController.connectedDeviceName.value
         val ch = bleController.selectedWriteCharUuid.value
@@ -514,12 +565,136 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch { settingsRepo.saveLedWriteChar(ch) }
         }
         bleController.sendPower(on)
-        if (!on) cancelLedOffTimer()
     }
 
     fun setLedColorAndBrightness(colorArgb: Int, brightness: Float) {
+        stopLedEffect()
         viewModelScope.launch { settingsRepo.saveLedAppearance(colorArgb, brightness) }
-        bleController.sendColor(colorArgb, brightness)
+        bleController.sendColor(colorArgb, brightness, isEffectFrame = false)
+    }
+
+    fun setLedSecondaryColor(secondaryColorArgb: Int) {
+        val current = settings.value
+        viewModelScope.launch {
+            settingsRepo.saveLedAppearance(
+                colorArgb = current.ledColorArgb,
+                brightness = current.ledBrightness,
+                secondaryColorArgb = secondaryColorArgb
+            )
+        }
+    }
+
+    fun setLedEffectSpeed(speed: LedEffectSpeed) {
+        _ledEffectSpeed.value = speed
+    }
+
+    fun startLedEffect(effect: LedEffectType) {
+        if (effect == LedEffectType.NONE) {
+            stopLedEffect()
+            return
+        }
+        ledEffectJob?.cancel()
+        _activeLedEffect.value = effect
+
+        ledEffectJob = viewModelScope.launch {
+            var step = 0
+            while (isActive && _activeLedEffect.value == effect) {
+                val cur = settings.value
+                val baseBrightness = cur.ledBrightness.coerceIn(0.15f, 1f)
+                val intervalMs = _ledEffectSpeed.value.stepIntervalMs
+
+                when (effect) {
+                    LedEffectType.BREATHING -> {
+                        val phase = (step % 24) / 24.0 * 2.0 * PI
+                        val breathFactor = (0.14f + 0.86f * ((1.0 - cos(phase)) / 2.0).toFloat())
+                        bleController.sendColor(
+                            colorArgb = cur.ledColorArgb,
+                            brightness = (baseBrightness * breathFactor).coerceIn(0.06f, 1f),
+                            isEffectFrame = true
+                        )
+                    }
+
+                    LedEffectType.DUAL_GRADIENT -> {
+                        val phase = (step % 28) / 28.0 * 2.0 * PI
+                        val t = ((1.0 - cos(phase)) / 2.0).toFloat()
+                        val blended = lerpArgb(cur.ledColorArgb, cur.ledSecondaryColorArgb, t)
+                        bleController.sendColor(
+                            colorArgb = blended,
+                            brightness = baseBrightness,
+                            isEffectFrame = true
+                        )
+                    }
+
+                    LedEffectType.RAINBOW -> {
+                        val hue = ((step * 8) % 360).toFloat()
+                        val rainbowArgb = AndroidColor.HSVToColor(floatArrayOf(hue, 0.92f, 1f))
+                        bleController.sendColor(
+                            colorArgb = rainbowArgb,
+                            brightness = baseBrightness,
+                            isEffectFrame = true
+                        )
+                    }
+
+                    LedEffectType.CANDLE -> {
+                        val flameColors = intArrayOf(
+                            0xFFFF8A24.toInt(),
+                            0xFFFFA038.toInt(),
+                            0xFFFF6D1C.toInt(),
+                            0xFFFFB24A.toInt()
+                        )
+                        val pick = flameColors[Random.nextInt(flameColors.size)]
+                        val flicker = (0.48f + Random.nextFloat() * 0.48f) * baseBrightness
+                        bleController.sendColor(
+                            colorArgb = pick,
+                            brightness = flicker.coerceIn(0.18f, 1f),
+                            isEffectFrame = true
+                        )
+                    }
+
+                    LedEffectType.SUNSET -> {
+                        // Gradual warm sunset fade-out over 40 steps, then turns off LED
+                        val totalSteps = 40
+                        val progress = (step.toFloat() / totalSteps).coerceIn(0f, 1f)
+                        val sunsetColor = if (progress < 0.5f) {
+                            lerpArgb(0xFFFF9838.toInt(), 0xFFE65127.toInt(), progress * 2f)
+                        } else {
+                            lerpArgb(0xFFE65127.toInt(), 0xFFB71C1C.toInt(), (progress - 0.5f) * 2f)
+                        }
+                        val fadeBri = (baseBrightness * (1f - progress * 0.88f)).coerceAtLeast(0.05f)
+                        bleController.sendColor(
+                            colorArgb = sunsetColor,
+                            brightness = fadeBri,
+                            isEffectFrame = true
+                        )
+                        if (step >= totalSteps) {
+                            _activeLedEffect.value = LedEffectType.NONE
+                            bleController.sendPower(false)
+                            break
+                        }
+                    }
+
+                    LedEffectType.NONE -> break
+                }
+
+                step++
+                val jitter = if (effect == LedEffectType.CANDLE) Random.nextLong(-60L, 90L) else 0L
+                delay((intervalMs + jitter).coerceAtLeast(220L))
+            }
+        }
+    }
+
+    fun stopLedEffect() {
+        ledEffectJob?.cancel()
+        ledEffectJob = null
+        _activeLedEffect.value = LedEffectType.NONE
+    }
+
+    private fun lerpArgb(a: Int, b: Int, t: Float): Int {
+        val f = t.coerceIn(0f, 1f)
+        val r = (AndroidColor.red(a) + (AndroidColor.red(b) - AndroidColor.red(a)) * f).toInt()
+        val g = (AndroidColor.green(a) + (AndroidColor.green(b) - AndroidColor.green(a)) * f).toInt()
+        val bl = (AndroidColor.blue(a) + (AndroidColor.blue(b) - AndroidColor.blue(a)) * f).toInt()
+        return AndroidColor.rgb(r, g, bl)
     }
 
     fun setLedOffTimer(minutes: Int?) {
@@ -537,6 +712,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                 _ledOffTimerRemainingSec.value = remaining
             }
             _ledOffTimerRemainingSec.value = null
+            stopLedEffect()
             bleController.sendPower(false)
         }
     }
@@ -561,6 +737,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                 _sleepTimerRemainingSec.value = remaining
             }
             _sleepTimerRemainingSec.value = null
+            stopLedEffect()
             bleController.sendPower(false)
             mediaRepo.pauseIfPlaying()
         }
@@ -587,13 +764,5 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private fun currentMinuteOfDay(): Int {
         val cal = Calendar.getInstance()
         return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-    }
-
-    fun canNotifyDock(): Boolean {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(
-                appContext,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
     }
 }

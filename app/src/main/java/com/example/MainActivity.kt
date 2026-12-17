@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -105,9 +106,13 @@ class MainActivity : ComponentActivity() {
                 val weather by viewModel.weather.collectAsStateWithLifecycle()
                 val isWeatherLoading by viewModel.isWeatherLoading.collectAsStateWithLifecycle()
                 val music by viewModel.musicState.collectAsStateWithLifecycle()
+                val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+                val showLyricsView by viewModel.showLyricsView.collectAsStateWithLifecycle()
                 val nextAlarm by viewModel.nextAlarm.collectAsStateWithLifecycle()
                 val ledTimerSec by viewModel.ledOffTimerRemainingSec.collectAsStateWithLifecycle()
                 val sleepTimerSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
+                val activeLedEffect by viewModel.activeLedEffect.collectAsStateWithLifecycle()
+                val ledEffectSpeed by viewModel.ledEffectSpeed.collectAsStateWithLifecycle()
                 val otaStatus by viewModel.otaStatus.collectAsStateWithLifecycle()
                 val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
                 val lastCrashSummary by viewModel.lastCrashSummary.collectAsStateWithLifecycle()
@@ -125,8 +130,13 @@ class MainActivity : ComponentActivity() {
 
                 val showWizard = !settings.isSetupCompleted || isSettingsOpen
 
-                // Check GitHub OTA only when entering Configuration, never during Nightstand mode
+                // Force Portrait for setup/settings and Sensor Landscape for Nightstand mode
                 LaunchedEffect(showWizard) {
+                    requestedOrientation = if (showWizard) {
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    }
                     if (showWizard) {
                         viewModel.checkOtaOnSettingsOpened()
                     }
@@ -167,7 +177,6 @@ class MainActivity : ComponentActivity() {
                         onOpenOverlaySettings = viewModel::openOverlayPermissionSettings,
                         onOpenDreamSettings = viewModel::openDreamSettings,
                         onOpenAppDetailsSettings = viewModel::openAppDetailsSettings,
-                        onSelectDefaultDuoCard = viewModel::setDefaultDuoCard,
                         onSelectBurnInMode = viewModel::setBurnInMode,
                         onSelectLightSpeed = viewModel::setLightResponseSpeed,
                         onSelectSleepTimeout = viewModel::setSleepTimeoutMinutes,
@@ -207,19 +216,20 @@ class MainActivity : ComponentActivity() {
                         activeDuoCard = activeDuoCard,
                         weather = weather,
                         music = music,
+                        lyricsState = lyricsState,
+                        showLyricsView = showLyricsView,
                         nextAlarm = nextAlarm,
                         isLedOn = isLedPowerOn,
                         ledColorArgb = settings.ledColorArgb,
+                        ledSecondaryColorArgb = settings.ledSecondaryColorArgb,
                         ledBrightness = settings.ledBrightness,
                         ledTimerRemainingSec = ledTimerSec,
+                        activeLedEffect = activeLedEffect,
+                        ledEffectSpeed = ledEffectSpeed,
                         sleepTimerRemainingSec = sleepTimerSec,
                         bleConnectionState = bleConnState,
                         bleConnectedName = bleConnectedName,
                         bleDiscoveredDevices = bleDevices,
-                        bleWritableChars = bleWritableChars,
-                        bleSelectedWriteChar = bleSelectedWriteChar,
-                        bleProtocol = bleProtocol,
-                        bleLogs = bleLogs,
                         bleLastError = bleLastError,
                         hasBlePermissions = permissionSnapshot.hasBlePermissions,
                         requiredBlePermissions = viewModel.bleController.requiredPermissions(),
@@ -230,17 +240,19 @@ class MainActivity : ComponentActivity() {
                         onToggleMusicPlayPause = viewModel::togglePlayPause,
                         onNextTrack = viewModel::skipNext,
                         onPreviousTrack = viewModel::skipPrevious,
+                        onToggleLyricsView = viewModel::toggleLyricsView,
                         onOpenClockApp = viewModel::openSystemClock,
                         onToggleLedPower = viewModel::toggleLedPower,
-                        onSendLedPower = viewModel::sendLedPower,
                         onChangeLedColorAndBrightness = viewModel::setLedColorAndBrightness,
+                        onSelectLedSecondaryColor = viewModel::setLedSecondaryColor,
                         onSelectLedTimer = viewModel::setLedOffTimer,
+                        onStartLedEffect = viewModel::startLedEffect,
+                        onStopLedEffect = viewModel::stopLedEffect,
+                        onSelectLedEffectSpeed = viewModel::setLedEffectSpeed,
                         onSelectSleepTimer = viewModel::startSleepTimer,
                         onScanBle = viewModel::scanAndPairLed,
                         onDisconnectBle = { viewModel.bleController.disconnect() },
-                        onConnectBleDevice = viewModel::connectLedDevice,
-                        onSelectBleWriteChar = viewModel::selectLedWriteCharacteristic,
-                        onSelectBleProtocol = viewModel::selectLedProtocol
+                        onConnectBleDevice = viewModel::connectLedDevice
                     )
                 }
             }

@@ -1,13 +1,12 @@
 package com.example.ui.nightstand
 
-import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,39 +20,47 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -62,11 +69,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AmbientLightMode
 import com.example.model.DuoCardType
+import com.example.model.LedEffectType
+import com.example.model.LyricsState
 import com.example.model.MusicTrackState
 import com.example.model.NextAlarmInfo
 import com.example.model.WeatherCondition
 import com.example.model.WeatherData
 import com.example.ui.components.EqWaveform
+import com.example.ui.components.deriveMusicAccentColor
+import com.example.ui.components.findActiveLyricIndex
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroCardBorder
 import com.example.ui.theme.BuroCardScrim
@@ -76,7 +87,6 @@ import com.example.ui.theme.BuroNightRed
 import com.example.ui.theme.BuroSurfaceElevated
 import com.example.ui.theme.OutfitFontFamily
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DuoScreen(
     formattedTime: String,
@@ -85,45 +95,74 @@ fun DuoScreen(
     ambientMode: AmbientLightMode,
     weather: WeatherData,
     music: MusicTrackState,
+    lyricsState: LyricsState,
+    showLyricsView: Boolean,
     nextAlarm: NextAlarmInfo,
     isLedOn: Boolean,
     ledColorArgb: Int,
+    activeLedEffect: LedEffectType,
     ledTimerRemainingSec: Int?,
     sleepTimerRemainingSec: Int?,
     onSelectCard: (DuoCardType) -> Unit,
     onToggleMusicPlayPause: () -> Unit,
+    onPreviousTrack: () -> Unit,
     onNextTrack: () -> Unit,
+    onToggleLyricsView: () -> Unit,
     onOpenClockApp: () -> Unit,
     onToggleLedPower: () -> Unit,
     onSelectSleepTimer: (Int?) -> Unit,
+    onOpenSetup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var showCardPicker by remember { mutableStateOf(false) }
+    val cards = DuoCardType.entries
+    val initialIndex = cards.indexOf(activeCard).coerceAtLeast(0)
+    val verticalPagerState = rememberPagerState(initialPage = initialIndex, pageCount = { cards.size })
+
+    LaunchedEffect(verticalPagerState.currentPage) {
+        val current = cards[verticalPagerState.currentPage]
+        if (current != activeCard) {
+            onSelectCard(current)
+        }
+    }
+
+    LaunchedEffect(activeCard) {
+        val target = cards.indexOf(activeCard)
+        if (target >= 0 && target != verticalPagerState.currentPage) {
+            verticalPagerState.animateScrollToPage(target)
+        }
+    }
 
     val primaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroIvory
     val secondaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed.copy(alpha = 0.65f) else BuroMuted
-    val accentColor = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroAmber
+    val warmAccent = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroAmber
+    val musicAccent = remember(music.albumArt, ambientMode) {
+        deriveMusicAccentColor(music.albumArt, ambientMode)
+    }
     val cardBg = if (ambientMode == AmbientLightMode.NIGHT) Color(0x99120202) else BuroCardScrim
     val cardBorder = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed.copy(alpha = 0.25f) else BuroCardBorder
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp, vertical = 22.dp)
+            .padding(start = 32.dp, end = 18.dp, top = 20.dp, bottom = 24.dp)
     ) {
-        val isWide = maxWidth >= 520.dp
+        val isWide = maxWidth >= 500.dp
 
         if (isWide) {
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(28.dp)
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                // Left: Large readable clock + date
+                // Left: Fixed digital clock + date (long-press opens setup)
                 Column(
                     modifier = Modifier
-                        .weight(1.1f)
-                        .fillMaxHeight(),
+                        .weight(1.02f)
+                        .fillMaxHeight()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { onOpenSetup() })
+                        }
+                        .testTag("duo_clock_long_press"),
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
@@ -147,69 +186,98 @@ fun DuoScreen(
                     )
                 }
 
-                // Right: Long-press switchable card (no subtitles)
-                Box(
+                // Right: Vertical-swipe card + discreet vertical edge dots
+                Row(
                     modifier = Modifier
-                        .weight(0.9f)
-                        .fillMaxHeight(0.76f)
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(cardBg)
-                        .border(1.dp, cardBorder, RoundedCornerShape(26.dp))
-                        .combinedClickable(
-                            onClick = {
-                                if (activeCard == DuoCardType.ALARM) onOpenClockApp()
-                            },
-                            onLongClick = { showCardPicker = true }
-                        )
-                        .padding(24.dp)
-                        .testTag("duo_switchable_card")
+                        .weight(0.98f)
+                        .fillMaxHeight(0.84f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DuoCardBody(
-                        activeCard = activeCard,
-                        primaryText = primaryText,
-                        secondaryText = secondaryText,
-                        accentColor = accentColor,
-                        weather = weather,
-                        music = music,
-                        nextAlarm = nextAlarm,
-                        isLedOn = isLedOn,
-                        ledColorArgb = ledColorArgb,
-                        ledTimerRemainingSec = ledTimerRemainingSec,
-                        sleepTimerRemainingSec = sleepTimerRemainingSec,
-                        onToggleMusicPlayPause = onToggleMusicPlayPause,
-                        onNextTrack = onNextTrack,
-                        onOpenClockApp = onOpenClockApp,
-                        onToggleLedPower = onToggleLedPower,
-                        onSelectSleepTimer = onSelectSleepTimer
-                    )
+                    VerticalPager(
+                        state = verticalPagerState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(cardBg)
+                            .border(1.dp, cardBorder, RoundedCornerShape(26.dp))
+                            .testTag("duo_switchable_card")
+                    ) { pageIdx ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(20.dp)
+                        ) {
+                            DuoCardBody(
+                                activeCard = cards[pageIdx],
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                warmAccent = warmAccent,
+                                musicAccent = musicAccent,
+                                ambientMode = ambientMode,
+                                weather = weather,
+                                music = music,
+                                lyricsState = lyricsState,
+                                showLyricsView = showLyricsView,
+                                nextAlarm = nextAlarm,
+                                isLedOn = isLedOn,
+                                ledColorArgb = ledColorArgb,
+                                activeLedEffect = activeLedEffect,
+                                ledTimerRemainingSec = ledTimerRemainingSec,
+                                sleepTimerRemainingSec = sleepTimerRemainingSec,
+                                onToggleMusicPlayPause = onToggleMusicPlayPause,
+                                onPreviousTrack = onPreviousTrack,
+                                onNextTrack = onNextTrack,
+                                onToggleLyricsView = onToggleLyricsView,
+                                onOpenClockApp = onOpenClockApp,
+                                onToggleLedPower = onToggleLedPower,
+                                onSelectSleepTimer = onSelectSleepTimer
+                            )
+                        }
+                    }
 
-                    if (showCardPicker) {
-                        DuoIconPickerOverlay(
-                            activeCard = activeCard,
-                            accentColor = accentColor,
-                            primaryText = primaryText,
-                            onPick = { picked ->
-                                onSelectCard(picked)
-                                showCardPicker = false
-                            },
-                            onDismiss = { showCardPicker = false }
-                        )
+                    // Discreet vertical dots indicating active Duo card
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.testTag("duo_vertical_dots")
+                    ) {
+                        cards.forEachIndexed { idx, _ ->
+                            val selected = verticalPagerState.currentPage == idx
+                            val dotTint = when {
+                                ambientMode == AmbientLightMode.NIGHT && selected -> BuroNightRed.copy(alpha = 0.8f)
+                                ambientMode == AmbientLightMode.NIGHT -> BuroNightRed.copy(alpha = 0.22f)
+                                selected -> primaryText.copy(alpha = 0.78f)
+                                else -> Color.White.copy(alpha = 0.20f)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 5.dp, height = if (selected) 14.dp else 5.dp)
+                                    .clip(CircleShape)
+                                    .background(dotTint)
+                            )
+                        }
                     }
                 }
             }
         } else {
-            // Portrait fallback
             Column(
                 modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceEvenly
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.pointerInput(Unit) {
+                        detectTapGestures(onLongPress = { onOpenSetup() })
+                    }
+                ) {
                     Text(
                         text = formattedTime,
                         fontFamily = OutfitFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 84.sp,
+                        fontSize = 80.sp,
                         color = primaryText
                     )
                     Text(
@@ -219,50 +287,72 @@ fun DuoScreen(
                     )
                 }
 
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp)
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(cardBg)
-                        .border(1.dp, cardBorder, RoundedCornerShape(26.dp))
-                        .combinedClickable(
-                            onClick = { if (activeCard == DuoCardType.ALARM) onOpenClockApp() },
-                            onLongClick = { showCardPicker = true }
-                        )
-                        .padding(22.dp)
-                        .testTag("duo_switchable_card")
+                        .height(250.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DuoCardBody(
-                        activeCard = activeCard,
-                        primaryText = primaryText,
-                        secondaryText = secondaryText,
-                        accentColor = accentColor,
-                        weather = weather,
-                        music = music,
-                        nextAlarm = nextAlarm,
-                        isLedOn = isLedOn,
-                        ledColorArgb = ledColorArgb,
-                        ledTimerRemainingSec = ledTimerRemainingSec,
-                        sleepTimerRemainingSec = sleepTimerRemainingSec,
-                        onToggleMusicPlayPause = onToggleMusicPlayPause,
-                        onNextTrack = onNextTrack,
-                        onOpenClockApp = onOpenClockApp,
-                        onToggleLedPower = onToggleLedPower,
-                        onSelectSleepTimer = onSelectSleepTimer
-                    )
+                    VerticalPager(
+                        state = verticalPagerState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(cardBg)
+                            .border(1.dp, cardBorder, RoundedCornerShape(26.dp))
+                            .testTag("duo_switchable_card")
+                    ) { pageIdx ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(18.dp)
+                        ) {
+                            DuoCardBody(
+                                activeCard = cards[pageIdx],
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                warmAccent = warmAccent,
+                                musicAccent = musicAccent,
+                                ambientMode = ambientMode,
+                                weather = weather,
+                                music = music,
+                                lyricsState = lyricsState,
+                                showLyricsView = showLyricsView,
+                                nextAlarm = nextAlarm,
+                                isLedOn = isLedOn,
+                                ledColorArgb = ledColorArgb,
+                                activeLedEffect = activeLedEffect,
+                                ledTimerRemainingSec = ledTimerRemainingSec,
+                                sleepTimerRemainingSec = sleepTimerRemainingSec,
+                                onToggleMusicPlayPause = onToggleMusicPlayPause,
+                                onPreviousTrack = onPreviousTrack,
+                                onNextTrack = onNextTrack,
+                                onToggleLyricsView = onToggleLyricsView,
+                                onOpenClockApp = onOpenClockApp,
+                                onToggleLedPower = onToggleLedPower,
+                                onSelectSleepTimer = onSelectSleepTimer
+                            )
+                        }
+                    }
 
-                    if (showCardPicker) {
-                        DuoIconPickerOverlay(
-                            activeCard = activeCard,
-                            accentColor = accentColor,
-                            primaryText = primaryText,
-                            onPick = { picked ->
-                                onSelectCard(picked)
-                                showCardPicker = false
-                            },
-                            onDismiss = { showCardPicker = false }
-                        )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        cards.forEachIndexed { idx, _ ->
+                            val selected = verticalPagerState.currentPage == idx
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 5.dp, height = if (selected) 14.dp else 5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) primaryText.copy(alpha = 0.78f)
+                                        else Color.White.copy(alpha = 0.20f)
+                                    )
+                            )
+                        }
                     }
                 }
             }
@@ -275,16 +365,23 @@ private fun DuoCardBody(
     activeCard: DuoCardType,
     primaryText: Color,
     secondaryText: Color,
-    accentColor: Color,
+    warmAccent: Color,
+    musicAccent: Color,
+    ambientMode: AmbientLightMode,
     weather: WeatherData,
     music: MusicTrackState,
+    lyricsState: LyricsState,
+    showLyricsView: Boolean,
     nextAlarm: NextAlarmInfo,
     isLedOn: Boolean,
     ledColorArgb: Int,
+    activeLedEffect: LedEffectType,
     ledTimerRemainingSec: Int?,
     sleepTimerRemainingSec: Int?,
     onToggleMusicPlayPause: () -> Unit,
+    onPreviousTrack: () -> Unit,
     onNextTrack: () -> Unit,
+    onToggleLyricsView: () -> Unit,
     onOpenClockApp: () -> Unit,
     onToggleLedPower: () -> Unit,
     onSelectSleepTimer: (Int?) -> Unit
@@ -295,28 +392,79 @@ private fun DuoCardBody(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = weatherIconFor(weather.condition),
-                    contentDescription = "Clima",
-                    tint = accentColor,
-                    modifier = Modifier.size(38.dp)
-                )
-                Text(
-                    text = "${weather.tempC}°",
-                    fontFamily = OutfitFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 64.sp,
-                    color = primaryText
-                )
-                Text(
-                    text = "${weather.highC}° / ${weather.lowC}°",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = secondaryText
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = weatherIconFor(weather.condition),
+                            contentDescription = "Clima",
+                            tint = warmAccent,
+                            modifier = Modifier.size(46.dp)
+                        )
+                        Text(
+                            text = "${weather.tempC}°",
+                            fontFamily = OutfitFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 58.sp,
+                            lineHeight = 58.sp,
+                            color = primaryText
+                        )
+                    }
+                    Text(
+                        text = "${weather.highC}° / ${weather.lowC}°",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = secondaryText
+                    )
+                }
+
+                // Mini hourly strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    weather.hourly.take(4).forEach { hourItem ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = hourItem.hourLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = secondaryText
+                            )
+                            Icon(
+                                imageVector = weatherIconFor(hourItem.condition),
+                                contentDescription = null,
+                                tint = warmAccent.copy(alpha = 0.9f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "${hourItem.tempC}°",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = primaryText
+                            )
+                        }
+                    }
+                }
             }
         }
 
         DuoCardType.MUSIC -> {
+            val progress = if (music.durationMs > 0L) {
+                (music.positionMs.toFloat() / music.durationMs.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
@@ -333,27 +481,32 @@ private fun DuoCardBody(
                             contentDescription = music.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(64.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(78.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(64.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(BuroSurfaceElevated),
+                                .size(78.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(BuroSurfaceElevated)
+                                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MusicNote,
                                 contentDescription = "Música",
-                                tint = accentColor,
-                                modifier = Modifier.size(30.dp)
+                                tint = musicAccent,
+                                modifier = Modifier.size(36.dp)
                             )
                         }
                     }
 
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
                             text = music.title,
                             style = MaterialTheme.typography.titleLarge,
@@ -361,30 +514,103 @@ private fun DuoCardBody(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        EqWaveform(
-                            isPlaying = music.isPlaying,
-                            barColor = accentColor,
-                            barCount = 9,
-                            modifier = Modifier
-                                .fillMaxWidth(0.7f)
-                                .height(22.dp)
+                        Text(
+                            text = music.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = secondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        if (showLyricsView) {
+                            val activeLine = when {
+                                lyricsState.isLoading -> "Buscando letra…"
+                                lyricsState.syncedLines.isNotEmpty() -> {
+                                    val idx = findActiveLyricIndex(lyricsState.syncedLines, music.positionMs)
+                                    lyricsState.syncedLines.getOrNull(idx)?.text ?: ""
+                                }
+                                lyricsState.plainLines.isNotEmpty() -> lyricsState.plainLines.first()
+                                else -> lyricsState.statusMessage ?: "Sin letra disponible para esta canción."
+                            }
+                            Text(
+                                text = activeLine,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = musicAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            EqWaveform(
+                                isPlaying = music.isPlaying,
+                                barColor = musicAccent,
+                                barCount = 10,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.55f)
+                                    .height(16.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onToggleLyricsView,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (showLyricsView) musicAccent.copy(alpha = 0.22f)
+                                else Color.White.copy(alpha = 0.06f)
+                            )
+                            .testTag("duo_music_lyrics_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (showLyricsView) Icons.Rounded.Equalizer else Icons.Rounded.Lyrics,
+                            contentDescription = if (showLyricsView) "Ver ecualizador" else "Ver letra",
+                            tint = if (showLyricsView) musicAccent else secondaryText,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = musicAccent,
+                    trackColor = primaryText.copy(alpha = 0.14f),
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconButton(
+                        onClick = onPreviousTrack,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
+                            .testTag("duo_music_prev")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Anterior",
+                            tint = primaryText,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
                     IconButton(
                         onClick = onToggleMusicPlayPause,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(52.dp)
+                            .size(54.dp)
                             .clip(CircleShape)
-                            .background(accentColor.copy(alpha = 0.20f))
+                            .background(musicAccent.copy(alpha = 0.22f))
+                            .border(1.dp, musicAccent.copy(alpha = 0.55f), CircleShape)
                             .testTag("duo_music_play_pause")
                     ) {
                         Icon(
@@ -394,7 +620,7 @@ private fun DuoCardBody(
                             modifier = Modifier.size(28.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+
                     IconButton(
                         onClick = onNextTrack,
                         modifier = Modifier
@@ -414,37 +640,90 @@ private fun DuoCardBody(
         }
 
         DuoCardType.ALARM -> {
+            val remainingFrac = remember(nextAlarm.triggerTimeMillis) {
+                val trigger = nextAlarm.triggerTimeMillis
+                if (!nextAlarm.isEnabled || trigger == null) {
+                    0f
+                } else {
+                    val diff = (trigger - System.currentTimeMillis()).coerceAtLeast(0L)
+                    val window = 12L * 3600L * 1000L
+                    (1f - (diff.toFloat() / window.toFloat())).coerceIn(0.08f, 1f)
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .clickable(onClick = onOpenClockApp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Alarm,
-                    contentDescription = "Próxima alarma",
-                    tint = accentColor,
-                    modifier = Modifier.size(36.dp)
-                )
-                Text(
-                    text = nextAlarm.formattedTime ?: "--:--",
-                    fontFamily = OutfitFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 58.sp,
-                    color = primaryText
-                )
-                Text(
-                    text = nextAlarm.remainingText ?: "Sin alarma",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = secondaryText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier.size(64.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeWidth = 5.dp.toPx()
+                            drawArc(
+                                color = primaryText.copy(alpha = 0.14f),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                            if (nextAlarm.isEnabled && remainingFrac > 0f) {
+                                drawArc(
+                                    color = warmAccent,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * remainingFrac,
+                                    useCenter = false,
+                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Alarm,
+                            contentDescription = "Próxima alarma",
+                            tint = if (nextAlarm.isEnabled) warmAccent else secondaryText,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    Text(
+                        text = nextAlarm.formattedTime ?: "--:--",
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 54.sp,
+                        color = primaryText
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = nextAlarm.remainingText ?: "Sin alarma",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = if (nextAlarm.isEnabled) warmAccent else secondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
         DuoCardType.LIGHTS -> {
-            val dotColor = Color(ledColorArgb)
+            val orbColor = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else Color(ledColorArgb)
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
@@ -454,47 +733,85 @@ private fun DuoCardBody(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Soft glowing light orb
                     Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(dotColor)
-                            .border(1.5.dp, primaryText.copy(alpha = 0.3f), CircleShape)
-                    )
+                        modifier = Modifier.size(64.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            if (isLedOn) {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            orbColor.copy(alpha = 0.65f),
+                                            orbColor.copy(alpha = 0.18f),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    radius = size.minDimension / 2f
+                                )
+                                drawCircle(
+                                    color = orbColor,
+                                    radius = size.minDimension * 0.28f
+                                )
+                            } else {
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.10f),
+                                    radius = size.minDimension * 0.28f
+                                )
+                                drawCircle(
+                                    color = orbColor.copy(alpha = 0.45f),
+                                    radius = size.minDimension * 0.28f,
+                                    style = Stroke(width = 2.dp.toPx())
+                                )
+                            }
+                        }
+                    }
+
                     IconButton(
                         onClick = onToggleLedPower,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(54.dp)
+                            .size(56.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isLedOn) accentColor.copy(alpha = 0.25f)
+                                if (isLedOn) orbColor.copy(alpha = 0.24f)
                                 else Color.White.copy(alpha = 0.08f)
+                            )
+                            .border(
+                                1.dp,
+                                if (isLedOn) orbColor.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.15f),
+                                CircleShape
                             )
                             .testTag("duo_lights_toggle")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PowerSettingsNew,
                             contentDescription = if (isLedOn) "Apagar luces" else "Encender luces",
-                            tint = if (isLedOn) accentColor else secondaryText,
+                            tint = if (isLedOn) primaryText else secondaryText,
                             modifier = Modifier.size(28.dp)
                         )
                     }
                 }
 
-                Text(
-                    text = if (isLedOn) "Encendida" else "Apagada",
-                    fontFamily = OutfitFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 34.sp,
-                    color = primaryText
-                )
-
-                Text(
-                    text = ledTimerRemainingSec?.let { formatRemainingMmSs(it) } ?: "Sin temporizador",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = secondaryText
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = when {
+                            !isLedOn -> "Apagada"
+                            activeLedEffect != LedEffectType.NONE -> activeLedEffect.label
+                            else -> "Encendida"
+                        },
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 34.sp,
+                        color = primaryText
+                    )
+                    Text(
+                        text = ledTimerRemainingSec?.let { formatRemainingMmSs(it) } ?: "BJ_LED_M",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = secondaryText
+                    )
+                }
             }
         }
 
@@ -508,19 +825,31 @@ private fun DuoCardBody(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bedtime,
-                        contentDescription = "Dormir",
-                        tint = accentColor,
-                        modifier = Modifier.size(34.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bedtime,
+                            contentDescription = "Dormir",
+                            tint = warmAccent,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = "Dormir",
+                            fontFamily = OutfitFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 26.sp,
+                            color = primaryText
+                        )
+                    }
                     if (sleepTimerRemainingSec != null) {
                         Text(
                             text = formatRemainingMmSs(sleepTimerRemainingSec),
                             fontFamily = OutfitFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 30.sp,
-                            color = primaryText
+                            fontSize = 28.sp,
+                            color = warmAccent
                         )
                     }
                 }
@@ -537,76 +866,25 @@ private fun DuoCardBody(
                                 if (isActive) onSelectSleepTimer(null) else onSelectSleepTimer(mins)
                             },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isActive) accentColor.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+                            color = if (isActive) warmAccent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
                             border = BorderStroke(
                                 1.dp,
-                                if (isActive) accentColor else Color.White.copy(alpha = 0.14f)
+                                if (isActive) warmAccent else Color.White.copy(alpha = 0.14f)
                             ),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(50.dp)
+                                .height(54.dp)
                                 .testTag("duo_sleep_${mins}")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "${mins}m",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = if (isActive) accentColor else primaryText
+                                    color = if (isActive) warmAccent else primaryText
                                 )
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DuoIconPickerOverlay(
-    activeCard: DuoCardType,
-    accentColor: Color,
-    primaryText: Color,
-    onPick: (DuoCardType) -> Unit,
-    onDismiss: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xEE090C12))
-            .clickable(onClick = onDismiss),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            DuoCardType.entries.forEach { type ->
-                val selected = type == activeCard
-                IconButton(
-                    onClick = { onPick(type) },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (selected) accentColor.copy(alpha = 0.28f)
-                            else Color.White.copy(alpha = 0.08f)
-                        )
-                        .border(
-                            1.dp,
-                            if (selected) accentColor else Color.White.copy(alpha = 0.14f),
-                            CircleShape
-                        )
-                        .testTag("duo_picker_${type.name.lowercase()}")
-                ) {
-                    Icon(
-                        imageVector = iconForDuoType(type),
-                        contentDescription = type.label,
-                        tint = if (selected) accentColor else primaryText,
-                        modifier = Modifier.size(26.dp)
-                    )
                 }
             }
         }

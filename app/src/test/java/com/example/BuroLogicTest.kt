@@ -1,9 +1,11 @@
 package com.example
 
 import androidx.compose.ui.unit.IntOffset
+import com.example.data.LyricsRepository
 import com.example.model.BurnInMode
 import com.example.model.LightResponseSpeed
 import com.example.ui.components.calculateBurnInOffset
+import com.example.ui.components.findActiveLyricIndex
 import com.example.ui.nightstand.formatRemainingMmSs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -33,5 +35,26 @@ class BuroLogicTest {
         assertEquals("15:00", formatRemainingMmSs(900))
         assertEquals("01:05", formatRemainingMmSs(65))
         assertEquals("00:00", formatRemainingMmSs(0))
+    }
+
+    @Test
+    fun lrcParser_parsesTimestampsAndFindsActiveLine() {
+        val repo = LyricsRepository()
+        val sampleLrc = """
+            [00:12.50] Primera línea
+            [01:05.20] Segunda línea
+            [01:30.00] Tercera línea
+        """.trimIndent()
+
+        val parsed = repo.parseLrc(sampleLrc)
+        assertEquals(3, parsed.size)
+        assertEquals(12_500L, parsed[0].timeMs)
+        assertEquals("Primera línea", parsed[0].text)
+        assertEquals(65_200L, parsed[1].timeMs)
+        assertEquals(90_000L, parsed[2].timeMs)
+
+        assertEquals(0, findActiveLyricIndex(parsed, 15_000L))
+        assertEquals(1, findActiveLyricIndex(parsed, 70_000L))
+        assertEquals(2, findActiveLyricIndex(parsed, 95_000L))
     }
 }

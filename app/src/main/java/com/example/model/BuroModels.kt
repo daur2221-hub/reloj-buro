@@ -59,6 +59,21 @@ enum class BleProtocolVariant(val label: String) {
     BJ_7E_EF("BJ_LED (7E .. EF)")
 }
 
+enum class LedEffectType(val label: String) {
+    NONE("Fijo"),
+    BREATHING("Respiración"),
+    DUAL_GRADIENT("Degradado"),
+    RAINBOW("Arcoíris"),
+    CANDLE("Vela"),
+    SUNSET("Atardecer")
+}
+
+enum class LedEffectSpeed(val label: String, val stepIntervalMs: Long) {
+    SLOW("Lenta", 650L),
+    MEDIUM("Media", 420L),
+    FAST("Rápida", 260L)
+}
+
 data class BuroSettings(
     val configSchemaVersion: Int = 2,
     val isSetupCompleted: Boolean = false,
@@ -77,6 +92,7 @@ data class BuroSettings(
     val savedLedWriteCharUuid: String? = null,
     val ledProtocol: BleProtocolVariant = BleProtocolVariant.MOHUAN_69_96,
     val ledColorArgb: Int = 0xFFFF9838.toInt(),
+    val ledSecondaryColorArgb: Int = 0xFF64B5F6.toInt(),
     val ledBrightness: Float = 0.85f
 )
 
@@ -99,12 +115,19 @@ enum class WeatherCondition {
     STORM
 }
 
+data class HourlyForecastItem(
+    val hourLabel: String,
+    val tempC: Int,
+    val condition: WeatherCondition
+)
+
 data class WeatherData(
     val tempC: Int = 21,
     val highC: Int = 24,
     val lowC: Int = 13,
     val condition: WeatherCondition = WeatherCondition.CLEAR_NIGHT,
     val locationLabel: String = "Ejemplo local",
+    val hourly: List<HourlyForecastItem> = emptyList(),
     val isSampleData: Boolean = true,
     val errorMessage: String? = null
 )
@@ -119,6 +142,19 @@ data class MusicTrackState(
     val isSampleData: Boolean = true,
     val hasNotificationAccess: Boolean = false,
     val activePackage: String? = null
+)
+
+data class LyricLine(
+    val timeMs: Long,
+    val text: String
+)
+
+data class LyricsState(
+    val trackKey: String = "",
+    val isLoading: Boolean = false,
+    val syncedLines: List<LyricLine> = emptyList(),
+    val plainLines: List<String> = emptyList(),
+    val statusMessage: String? = null
 )
 
 data class NextAlarmInfo(

@@ -1,5 +1,6 @@
 package com.example.ui.nightstand
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,6 +29,7 @@ fun ClockScreen(
     formattedTime: String,
     formattedDate: String,
     ambientMode: AmbientLightMode,
+    onOpenSetup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val timeColor = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroIvory
@@ -47,7 +50,12 @@ fun ClockScreen(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .pointerInput(Unit) {
+                    detectTapGestures(onLongPress = { onOpenSetup() })
+                }
+                .testTag("full_clock_long_press")
         ) {
             Text(
                 text = formattedTime,

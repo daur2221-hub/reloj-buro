@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -29,11 +33,11 @@ import androidx.compose.ui.unit.dp
 import com.example.model.AmbientLightMode
 import com.example.model.BleConnectionState
 import com.example.model.BleDiscoveredDevice
-import com.example.model.BleGattCharInfo
-import com.example.model.BleLogEntry
-import com.example.model.BleProtocolVariant
 import com.example.model.BurnInMode
 import com.example.model.DuoCardType
+import com.example.model.LedEffectSpeed
+import com.example.model.LedEffectType
+import com.example.model.LyricsState
 import com.example.model.MusicTrackState
 import com.example.model.NextAlarmInfo
 import com.example.model.NightstandPage
@@ -56,19 +60,20 @@ fun NightstandShell(
     activeDuoCard: DuoCardType,
     weather: WeatherData,
     music: MusicTrackState,
+    lyricsState: LyricsState,
+    showLyricsView: Boolean,
     nextAlarm: NextAlarmInfo,
     isLedOn: Boolean,
     ledColorArgb: Int,
+    ledSecondaryColorArgb: Int,
     ledBrightness: Float,
     ledTimerRemainingSec: Int?,
+    activeLedEffect: LedEffectType,
+    ledEffectSpeed: LedEffectSpeed,
     sleepTimerRemainingSec: Int?,
     bleConnectionState: BleConnectionState,
     bleConnectedName: String?,
     bleDiscoveredDevices: List<BleDiscoveredDevice>,
-    bleWritableChars: List<BleGattCharInfo>,
-    bleSelectedWriteChar: String?,
-    bleProtocol: BleProtocolVariant,
-    bleLogs: List<BleLogEntry>,
     bleLastError: String?,
     hasBlePermissions: Boolean,
     requiredBlePermissions: Array<String>,
@@ -79,17 +84,19 @@ fun NightstandShell(
     onToggleMusicPlayPause: () -> Unit,
     onNextTrack: () -> Unit,
     onPreviousTrack: () -> Unit,
+    onToggleLyricsView: () -> Unit,
     onOpenClockApp: () -> Unit,
     onToggleLedPower: () -> Unit,
-    onSendLedPower: (Boolean) -> Unit,
     onChangeLedColorAndBrightness: (Int, Float) -> Unit,
+    onSelectLedSecondaryColor: (Int) -> Unit,
     onSelectLedTimer: (Int?) -> Unit,
+    onStartLedEffect: (LedEffectType) -> Unit,
+    onStopLedEffect: () -> Unit,
+    onSelectLedEffectSpeed: (LedEffectSpeed) -> Unit,
     onSelectSleepTimer: (Int?) -> Unit,
     onScanBle: () -> Unit,
     onDisconnectBle: () -> Unit,
     onConnectBleDevice: (String, String) -> Unit,
-    onSelectBleWriteChar: (String) -> Unit,
-    onSelectBleProtocol: (BleProtocolVariant) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val pages = NightstandPage.entries
@@ -142,22 +149,31 @@ fun NightstandShell(
                         ambientMode = ambientMode,
                         weather = weather,
                         music = music,
+                        lyricsState = lyricsState,
+                        showLyricsView = showLyricsView,
                         nextAlarm = nextAlarm,
                         isLedOn = isLedOn,
                         ledColorArgb = ledColorArgb,
+                        activeLedEffect = activeLedEffect,
                         ledTimerRemainingSec = ledTimerRemainingSec,
                         sleepTimerRemainingSec = sleepTimerRemainingSec,
                         onSelectCard = onSelectDuoCard,
                         onToggleMusicPlayPause = onToggleMusicPlayPause,
+                        onPreviousTrack = onPreviousTrack,
                         onNextTrack = onNextTrack,
+                        onToggleLyricsView = onToggleLyricsView,
                         onOpenClockApp = onOpenClockApp,
                         onToggleLedPower = onToggleLedPower,
-                        onSelectSleepTimer = onSelectSleepTimer
+                        onSelectSleepTimer = onSelectSleepTimer,
+                        onOpenSetup = onOpenSetupLongPress
                     )
 
                     NightstandPage.MUSIC -> MusicScreen(
                         music = music,
+                        lyricsState = lyricsState,
+                        showLyricsView = showLyricsView,
                         ambientMode = ambientMode,
+                        onToggleLyricsView = onToggleLyricsView,
                         onPrevious = onPreviousTrack,
                         onTogglePlayPause = onToggleMusicPlayPause,
                         onNext = onNextTrack
@@ -166,22 +182,22 @@ fun NightstandShell(
                     NightstandPage.CLOCK -> ClockScreen(
                         formattedTime = formattedTime,
                         formattedDate = formattedDate,
-                        ambientMode = ambientMode
+                        ambientMode = ambientMode,
+                        onOpenSetup = onOpenSetupLongPress
                     )
 
                     NightstandPage.LIGHTS -> LightsScreen(
                         ambientMode = ambientMode,
                         isLedOn = isLedOn,
                         selectedColorArgb = ledColorArgb,
+                        secondaryColorArgb = ledSecondaryColorArgb,
                         brightness = ledBrightness,
                         ledTimerRemainingSec = ledTimerRemainingSec,
+                        activeEffect = activeLedEffect,
+                        effectSpeed = ledEffectSpeed,
                         connectionState = bleConnectionState,
                         connectedName = bleConnectedName,
                         discoveredDevices = bleDiscoveredDevices,
-                        writableChars = bleWritableChars,
-                        selectedWriteCharUuid = bleSelectedWriteChar,
-                        protocolVariant = bleProtocol,
-                        logs = bleLogs,
                         lastError = bleLastError,
                         hasBlePermissions = hasBlePermissions,
                         requiredBlePermissions = requiredBlePermissions,
@@ -189,11 +205,12 @@ fun NightstandShell(
                         onDisconnect = onDisconnectBle,
                         onConnectDevice = onConnectBleDevice,
                         onTogglePower = onToggleLedPower,
-                        onSendPower = onSendLedPower,
                         onChangeColorAndBrightness = onChangeLedColorAndBrightness,
+                        onSelectSecondaryColor = onSelectLedSecondaryColor,
                         onSelectTimerMinutes = onSelectLedTimer,
-                        onSelectWriteChar = onSelectBleWriteChar,
-                        onSelectProtocol = onSelectBleProtocol
+                        onStartEffect = onStartLedEffect,
+                        onStopEffect = onStopLedEffect,
+                        onSelectEffectSpeed = onSelectLedEffectSpeed
                     )
                 }
             }
@@ -223,18 +240,27 @@ fun NightstandShell(
                 }
             }
 
-            // Hidden long-press corner (top-left, invisible) to re-open setup without visible clutter
-            Box(
+            // Discreet corner gear button (visible yet low-contrast so it never distracts at night)
+            val gearTint = if (ambientMode == AmbientLightMode.NIGHT) {
+                BuroNightRed.copy(alpha = 0.30f)
+            } else {
+                Color.White.copy(alpha = 0.28f)
+            }
+            IconButton(
+                onClick = onOpenSetupLongPress,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .size(72.dp)
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onLongPress = { onOpenSetupLongPress() }
-                        )
-                    }
-                    .testTag("hidden_setup_corner")
-            )
+                    .padding(start = 6.dp, top = 4.dp)
+                    .size(48.dp)
+                    .testTag("open_setup_gear_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Abrir configuración",
+                    tint = gearTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
 
         // 3. Soft 1-2px checkerboard anti-burn-in overlay (updated once per minute)
