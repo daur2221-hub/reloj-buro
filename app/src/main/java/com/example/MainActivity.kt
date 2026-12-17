@@ -14,14 +14,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppDiagnosticLogger
 import com.example.model.AmbientLightMode
+import com.example.model.SettingsTab
 import com.example.service.DockMonitorService
 import com.example.ui.BuroViewModel
 import com.example.ui.nightstand.NightstandShell
@@ -74,6 +80,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         launchedViaAutoDock = intent?.getBooleanExtra(DockMonitorService.EXTRA_AUTO_DOCKED, false) == true
         sawChargingSession = isCurrentlyCharging()
+        if (launchedViaAutoDock) {
+            viewModel.openNightstandFromAutoDock()
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         configureImmersiveNightstandWindow(allowOverLockScreen = launchedViaAutoDock)
 
         val filter = IntentFilter().apply {
@@ -94,6 +104,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             BuroTheme {
                 val settings by viewModel.settings.collectAsStateWithLifecycle()
+                val isSettingsLoaded by viewModel.isSettingsLoaded.collectAsStateWithLifecycle()
                 val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
                 val setupStepIndex by viewModel.setupStepIndex.collectAsStateWithLifecycle()
                 val selectedSettingsTab by viewModel.selectedSettingsTab.collectAsStateWithLifecycle()
@@ -115,6 +126,7 @@ class MainActivity : ComponentActivity() {
                 val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
                 val showLyricsView by viewModel.showLyricsView.collectAsStateWithLifecycle()
                 val musicLaunchError by viewModel.musicLaunchError.collectAsStateWithLifecycle()
+                val mediaVolume by viewModel.mediaVolume.collectAsStateWithLifecycle()
                 val nextAlarm by viewModel.nextAlarm.collectAsStateWithLifecycle()
                 val batteryStatus by viewModel.batteryStatus.collectAsStateWithLifecycle()
                 val generalTimer by viewModel.generalTimer.collectAsStateWithLifecycle()
@@ -124,6 +136,7 @@ class MainActivity : ComponentActivity() {
                 val ledEffectSpeed by viewModel.ledEffectSpeed.collectAsStateWithLifecycle()
                 val musicReactorStatus by viewModel.musicReactorStatus.collectAsStateWithLifecycle()
                 val otaStatus by viewModel.otaStatus.collectAsStateWithLifecycle()
+                val dismissedOtaVersionCode by viewModel.dismissedOtaVersionCode.collectAsStateWithLifecycle()
                 val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
                 val lastCrashSummary by viewModel.lastCrashSummary.collectAsStateWithLifecycle()
 
@@ -138,11 +151,12 @@ class MainActivity : ComponentActivity() {
                 val isLedPowerOn by viewModel.bleController.isLedPowerOn.collectAsStateWithLifecycle()
                 val hasCompletedLedTest by viewModel.bleController.hasCompletedMinimalTest.collectAsStateWithLifecycle()
 
-                val showWizard = !settings.isSetupCompleted || isSettingsOpen
+                val showWizard = isSettingsLoaded && (!settings.isSetupCompleted || isSettingsOpen)
                 isInWizardMode = showWizard
 
-                // Force Portrait for setup/settings and Sensor Landscape for Nightstand mode
-                LaunchedEffect(showWizard) {
+                // Force Portrait for setup/settings and Sensor Landscape for Nightstand mode once settings load
+                LaunchedEffect(isSettingsLoaded, showWizard) {
+                    if (!isSettingsLoaded) return@LaunchedEffect
                     requestedOrientation = if (showWizard) {
                         ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                     } else {
@@ -150,18 +164,27 @@ class MainActivity : ComponentActivity() {
                     }
                     if (showWizard) {
                         viewModel.checkOtaOnSettingsOpened()
+                    } else {
+                        viewModel.checkOtaSilentlyInNightstand()
                     }
                 }
 
                 // Adjust physical window brightness by ambient light mode & temporary interaction lift
-                LaunchedEffect(ambientMode, isTemporarilyBright, showWizard) {
+                LaunchedEffect(ambientMode, isTemporarilyBright, showWizard, isSettingsLoaded) {
+                    if (!isSettingsLoaded) return@LaunchedEffect
                     applyWindowBrightness(
                         mode = if (showWizard) AmbientLightMode.NORMAL else ambientMode,
                         isTemporarilyBright = isTemporarilyBright
                     )
                 }
 
-                if (showWizard) {
+                if (!isSettingsLoaded) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                    )
+                } else if (showWizard) {
                     SetupWizardScreen(
                         settings = settings,
                         stepIndex = setupStepIndex,
@@ -206,6 +229,7 @@ class MainActivity : ComponentActivity() {
                         onSelectSleepTimeout = viewModel::setSleepTimeoutMinutes,
                         onOpenNotificationListenerSettings = viewModel::openNotificationAccessSettings,
                         onRefreshMediaSession = viewModel::refreshMediaSession,
+                        onUpdateMusicLightConfig = viewModel::setMusicLightConfig,
                         onTestWeatherLive = { viewModel.refreshWeather(requireLive = true) },
                         onSetSkippedMusicWeather = viewModel::setSkippedMusicWeather,
                         onOpenSystemClock = viewModel::openSystemClock,
@@ -252,6 +276,7 @@ class MainActivity : ComponentActivity() {
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
                         musicLaunchError = musicLaunchError,
+                        mediaVolume = mediaVolume,
                         nextAlarm = nextAlarm,
                         batteryStatus = batteryStatus,
                         generalTimer = generalTimer,
@@ -268,16 +293,21 @@ class MainActivity : ComponentActivity() {
                         requiredBlePermissions = viewModel.bleController.requiredPermissions(),
                         hasRecordAudioPermission = permissionSnapshot.hasRecordAudio,
                         musicReactorStatus = musicReactorStatus,
+                        otaStatus = otaStatus,
+                        dismissedOtaVersionCode = dismissedOtaVersionCode,
                         onRefreshPermissions = viewModel::refreshPermissionStates,
                         onUserInteraction = viewModel::registerUserInteraction,
                         onWakeFromSleep = { viewModel.wakeFromSleep() },
                         onOpenSettings = { viewModel.openSetupWizard() },
+                        onOpenOtaSettings = { viewModel.openSetupWizard(SettingsTab.ADVANCED) },
+                        onDismissOtaBanner = viewModel::dismissOtaBanner,
                         onSelectDuoCard = viewModel::selectActiveDuoCard,
                         onToggleMusicPlayPause = viewModel::togglePlayPause,
                         onNextTrack = viewModel::skipNext,
                         onPreviousTrack = viewModel::skipPrevious,
                         onToggleLyricsView = viewModel::toggleLyricsView,
                         onOpenMusicApp = viewModel::openActiveMediaApp,
+                        onSetMediaVolume = viewModel::setMediaVolume,
                         onOpenClockApp = viewModel::openSystemClock,
                         onToggleLedPower = viewModel::toggleLedPower,
                         onChangeLedColorAndBrightness = viewModel::setLedColorAndBrightness,
@@ -286,6 +316,7 @@ class MainActivity : ComponentActivity() {
                         onStartLedEffect = viewModel::startLedEffect,
                         onStopLedEffect = viewModel::stopLedEffect,
                         onSelectLedEffectSpeed = viewModel::setLedEffectSpeed,
+                        onUpdateMusicLightConfig = viewModel::setMusicLightConfig,
                         onSelectSleepTimer = viewModel::startSleepTimer,
                         onSetGeneralTimerMinutes = viewModel::setGeneralTimerMinutes,
                         onStartOrResumeGeneralTimer = viewModel::startOrResumeGeneralTimer,
@@ -307,6 +338,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(DockMonitorService.EXTRA_AUTO_DOCKED, false)) {
             launchedViaAutoDock = true
             sawChargingSession = true
+            viewModel.openNightstandFromAutoDock()
             configureImmersiveNightstandWindow(allowOverLockScreen = true)
         }
     }

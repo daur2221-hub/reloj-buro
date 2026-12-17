@@ -14,7 +14,11 @@ class BuroDreamService : DreamService() {
         isInteractive = true
         isFullscreen = true
         val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
             putExtra(DockMonitorService.EXTRA_AUTO_DOCKED, true)
         }
         startActivity(intent)

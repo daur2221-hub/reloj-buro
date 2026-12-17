@@ -94,10 +94,33 @@ enum class LedEffectType(val label: String) {
     MUSIC_SYNC("Música")
 }
 
-enum class LedEffectSpeed(val label: String, val stepIntervalMs: Long) {
-    SLOW("Lenta", 110L),
-    MEDIUM("Media", 68L),
-    FAST("Rápida", 38L)
+/**
+ * Velocidades remapeadas (0.1.4):
+ * - Baja: velocidad media anterior con pasos frecuentes (~44 ms) sin lag escalonado.
+ * - Media (default): fluidez de la rápida anterior (~38 ms).
+ * - Alta: paso más vivo (~34 ms).
+ * - Muy alta: nueva velocidad rápida suave (~30 ms).
+ */
+enum class LedEffectSpeed(
+    val label: String,
+    val stepIntervalMs: Long,
+    val speedMultiplier: Float
+) {
+    LOW("Baja", 44L, 0.55f),
+    MEDIUM("Media", 38L, 1.0f),
+    HIGH("Alta", 34L, 1.55f),
+    VERY_HIGH("Muy alta", 30L, 2.3f)
+}
+
+enum class MusicLightPalette(val label: String) {
+    ALBUM_ART("Carátula"),
+    CUSTOM("Elegida"),
+    WARM("Cálida")
+}
+
+enum class MusicLightStyle(val label: String) {
+    CHILL("Tranquilo"),
+    PARTY("Fiesta")
 }
 
 data class LedColorCalibration(
@@ -108,7 +131,7 @@ data class LedColorCalibration(
 )
 
 data class BuroSettings(
-    val configSchemaVersion: Int = 3,
+    val configSchemaVersion: Int = 4,
     val isSetupCompleted: Boolean = false,
     val defaultDuoCard: DuoCardType = DuoCardType.WEATHER,
     val burnInMode: BurnInMode = BurnInMode.VERY_SOFT,
@@ -133,6 +156,9 @@ data class BuroSettings(
     val ledRedGain: Float = 1.0f,
     val ledGreenGain: Float = 0.85f,
     val ledBlueGain: Float = 0.72f,
+    val musicLightPalette: MusicLightPalette = MusicLightPalette.ALBUM_ART,
+    val musicLightStyle: MusicLightStyle = MusicLightStyle.CHILL,
+    val musicLightSensitivity: Float = 1.0f,
     val clockShowDate: Boolean = true,
     val clockShowAlarm: Boolean = true,
     val clockShowMiniWeather: Boolean = true,
@@ -168,6 +194,9 @@ data class DockDiagnosticsState(
     val isServiceRunning: Boolean = false,
     val isCharging: Boolean = false,
     val isLandscape: Boolean = false,
+    val isPhysicalLandscape: Boolean = false,
+    val isDeviceLocked: Boolean = false,
+    val autoDockPendingSeconds: Int? = null,
     val lastChargerEvent: String = "Sin eventos aún"
 )
 
@@ -197,14 +226,17 @@ enum class WeatherCondition {
 data class HourlyForecastItem(
     val hourLabel: String,
     val tempC: Int,
-    val condition: WeatherCondition
+    val condition: WeatherCondition,
+    val precipChancePercent: Int? = null
 )
 
 data class WeatherData(
     val tempC: Int = 21,
+    val feelsLikeC: Int? = null,
     val highC: Int = 24,
     val lowC: Int = 13,
     val condition: WeatherCondition = WeatherCondition.CLEAR_NIGHT,
+    val conditionLabel: String = "Despejado",
     val locationLabel: String = "Ejemplo local",
     val hourly: List<HourlyForecastItem> = emptyList(),
     val isSampleData: Boolean = true,

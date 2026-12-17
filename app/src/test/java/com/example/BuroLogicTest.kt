@@ -5,6 +5,7 @@ import com.example.data.LyricsRepository
 import com.example.data.calibrateAndScaleRgb
 import com.example.model.BurnInMode
 import com.example.model.LedColorCalibration
+import com.example.model.LedEffectSpeed
 import com.example.model.LightResponseSpeed
 import com.example.ui.components.calculateBurnInOffset
 import com.example.ui.components.findActiveLyricIndex
@@ -88,5 +89,16 @@ class BuroLogicTest {
         assertTrue(rHalf < rFull)
         assertTrue(gHalf < gFull)
         assertTrue(bHalf < bFull)
+    }
+
+    @Test
+    fun ledEffectSpeed_remapsSmoothIntervalsAndOrderedMultipliers() {
+        val speeds = LedEffectSpeed.entries
+        assertEquals(listOf("Baja", "Media", "Alta", "Muy alta"), speeds.map { it.label })
+        assertTrue(speeds.all { it.stepIntervalMs in 28L..46L })
+        for (i in 1 until speeds.size) {
+            assertTrue(speeds[i].speedMultiplier > speeds[i - 1].speedMultiplier)
+            assertTrue(speeds[i].stepIntervalMs <= speeds[i - 1].stepIntervalMs)
+        }
     }
 }

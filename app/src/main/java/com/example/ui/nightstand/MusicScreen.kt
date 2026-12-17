@@ -18,9 +18,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
@@ -32,11 +35,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,12 +73,14 @@ fun MusicScreen(
     lyricsState: LyricsState,
     showLyricsView: Boolean,
     musicLaunchError: String?,
+    mediaVolume: Float,
     ambientMode: AmbientLightMode,
     onToggleLyricsView: () -> Unit,
     onOpenMusicApp: () -> Unit,
     onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
+    onSetMediaVolume: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val primaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroIvory
@@ -304,6 +312,15 @@ fun MusicScreen(
                             )
                         }
                     }
+
+                    MusicVolumeControlRow(
+                        mediaVolume = mediaVolume,
+                        accent = accent,
+                        primaryText = primaryText,
+                        secondaryText = secondaryText,
+                        onSetMediaVolume = onSetMediaVolume,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         } else {
@@ -394,8 +411,59 @@ fun MusicScreen(
                         Icon(Icons.Rounded.SkipNext, "Siguiente", tint = primaryText)
                     }
                 }
+                MusicVolumeControlRow(
+                    mediaVolume = mediaVolume,
+                    accent = accent,
+                    primaryText = primaryText,
+                    secondaryText = secondaryText,
+                    onSetMediaVolume = onSetMediaVolume,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun MusicVolumeControlRow(
+    mediaVolume: Float,
+    accent: Color,
+    primaryText: Color,
+    secondaryText: Color,
+    onSetMediaVolume: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = if (mediaVolume <= 0.01f) Icons.AutoMirrored.Rounded.VolumeMute else Icons.AutoMirrored.Rounded.VolumeUp,
+            contentDescription = "Volumen multimedia",
+            tint = secondaryText,
+            modifier = Modifier.size(18.dp)
+        )
+        Slider(
+            value = mediaVolume.coerceIn(0f, 1f),
+            onValueChange = onSetMediaVolume,
+            valueRange = 0f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = primaryText.copy(alpha = 0.14f)
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .height(30.dp)
+                .testTag("music_volume_slider")
+        )
+        Text(
+            text = "${(mediaVolume * 100).roundToInt()}%",
+            style = MaterialTheme.typography.labelMedium,
+            color = secondaryText,
+            modifier = Modifier.width(38.dp)
+        )
     }
 }
 

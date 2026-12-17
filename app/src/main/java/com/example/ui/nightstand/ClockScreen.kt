@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AmbientLightMode
 import com.example.model.BatteryStatus
+import com.example.model.CameraIslandMode
 import com.example.model.ClockSizeOption
 import com.example.model.GeneralTimerState
 import com.example.model.NextAlarmInfo
@@ -63,6 +64,7 @@ fun ClockScreen(
     showMiniWeather: Boolean,
     showBattery: Boolean,
     clockSize: ClockSizeOption,
+    cameraIslandMode: CameraIslandMode = CameraIslandMode.AUTO,
     nextAlarm: NextAlarmInfo,
     weather: WeatherData,
     batteryStatus: BatteryStatus,
@@ -78,6 +80,9 @@ fun ClockScreen(
     val accent = if (isNight) BuroNightRed else BuroAmber
     val chipBg = if (isNight) Color(0x88140202) else Color.White.copy(alpha = 0.08f)
     val chipBorder = if (isNight) BuroNightRed.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.14f)
+    val timerHandledByTopPill = cameraIslandMode == CameraIslandMode.AUTO ||
+        cameraIslandMode == CameraIslandMode.TIMER
+    val showTimerChipHere = !timerHandledByTopPill && (generalTimer.isRunning || generalTimer.isFinished)
 
     BoxWithConstraints(
         modifier = modifier
@@ -122,7 +127,7 @@ fun ClockScreen(
                 )
             }
 
-            if ((showAlarm && nextAlarm.isEnabled) || showMiniWeather || generalTimer.isRunning || generalTimer.isFinished) {
+            if ((showAlarm && nextAlarm.isEnabled) || showMiniWeather || showTimerChipHere) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -183,7 +188,7 @@ fun ClockScreen(
                         }
                     }
 
-                    if (generalTimer.isRunning || generalTimer.isFinished) {
+                    if (showTimerChipHere) {
                         Surface(
                             onClick = {
                                 if (generalTimer.isFinished) onDismissFinishedTimer() else onOpenTimerCard()

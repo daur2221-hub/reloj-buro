@@ -30,6 +30,7 @@ import com.example.data.OtaUpdateRepository
 import com.example.data.RemoteVersionInfo
 import com.example.data.SettingsRepository
 import com.example.data.WeatherRepository
+import com.example.data.deriveBeatPalette
 import com.example.model.AmbientLightMode
 import com.example.model.BatteryStatus
 import com.example.model.BleConnectionState
@@ -46,6 +47,8 @@ import com.example.model.LedEffectSpeed
 import com.example.model.LedEffectType
 import com.example.model.LightResponseSpeed
 import com.example.model.LyricsState
+import com.example.model.MusicLightPalette
+import com.example.model.MusicLightStyle
 import com.example.model.NextAlarmInfo
 import com.example.model.PermissionStatusSnapshot
 import com.example.model.SettingsTab
@@ -53,6 +56,7 @@ import com.example.model.WeatherData
 import com.example.service.BuroDreamService
 import com.example.service.DockMonitorService
 import com.example.service.SunriseAlarmReceiver
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,8 +90,13 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     val musicLightReactor = MusicLightReactor(appContext)
     val otaRepo = OtaUpdateRepository(appContext)
 
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
     val settings: StateFlow<BuroSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, BuroSettings())
+
+    private val _isSettingsLoaded = MutableStateFlow(false)
+    val isSettingsLoaded: StateFlow<Boolean> = _isSettingsLoaded.asStateFlow()
 
     private val _isSettingsOpen = MutableStateFlow(false)
     val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
@@ -152,6 +161,12 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private val _musicLaunchError = MutableStateFlow<String?>(null)
     val musicLaunchError: StateFlow<String?> = _musicLaunchError.asStateFlow()
 
+    private val _mediaVolume = MutableStateFlow(readCurrentMediaVolume())
+    val mediaVolume: StateFlow<Float> = _mediaVolume.asStateFlow()
+
+    private val _dismissedOtaVersionCode = MutableStateFlow<Int?>(null)
+    val dismissedOtaVersionCode: StateFlow<Int?> = _dismissedOtaVersionCode.asStateFlow()
+
     private val _burnInTestVisible = MutableStateFlow(false)
     val burnInTestVisible: StateFlow<Boolean> = _burnInTestVisible.asStateFlow()
 
@@ -166,6 +181,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private var userManuallyDisconnectedBle = false
     private var lastAutoReconnectAttemptMs = 0L
     private var hasCheckedOtaThisConfigOpen = false
+    private var hasCheckedOtaInSession = false
 
     val ambientMode: StateFlow<AmbientLightMode> = ambientLightController.ambientMode
     val isTemporarilyBright: StateFlow<Boolean> = ambientLightController.isTemporarilyBrightForInteraction
@@ -185,6 +201,9 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                 Intent.ACTION_BATTERY_CHANGED -> {
                     _batteryStatus.value = readCurrentBatteryStatus(intent)
                 }
+                "android.media.VOLUME_CHANGED_ACTION" -> {
+                    _mediaVolume.value = readCurrentMediaVolume()
+                }
                 SunriseAlarmReceiver.ACTION_TRIGGER_SUNRISE_LED -> {
                     val lead = intent.getIntExtra(SunriseAlarmReceiver.EXTRA_LEAD_MINUTES, 10)
                     startSunriseLedRamp(lead)
@@ -200,10 +219,11 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         runCatching {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction("android.media.VOLUME_CHANGED_ACTION")
                 addAction(SunriseAlarmReceiver.ACTION_TRIGGER_SUNRISE_LED)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                appContext.registerReceiver(systemBroadcastReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                appContext.registerReceiver(systemBroadcastReceiver, filter, Context.RECEIVER_EXPORTED)
             } else {
                 appContext.registerReceiver(systemBroadcastReceiver, filter)
             }
@@ -214,7 +234,8 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            settings.collect { s ->
+            settingsRepo.settingsFlow.collect { s ->
+                _isSettingsLoaded.value = true
                 ambientLightController.updatePreferences(
                     speed = s.lightResponseSpeed,
                     customNightLux = s.customNightLuxThreshold,
@@ -261,11 +282,15 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Lightweight 1-second music position tick, alarm wake check, BLE auto-reconnect, weather refresh
+        // Lightweight 1-second music position tick, volume sync, alarm wake check, BLE auto-reconnect, weather refresh
         viewModelScope.launch {
             var counter = 0
             while (isActive) {
                 mediaRepo.tickPlaybackPosition()
+                val liveVol = readCurrentMediaVolume()
+                if (kotlin.math.abs(liveVol - _mediaVolume.value) > 0.01f) {
+                    _mediaVolume.value = liveVol
+                }
                 if (counter % 5 == 0) {
                     if (alarmRepo.isAlarmTriggeringNow()) {
                         ambientLightController.wakeOnAlarm()
@@ -286,6 +311,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     fun onForegroundStarted() {
         refreshPermissionStates()
         _batteryStatus.value = readCurrentBatteryStatus()
+        _mediaVolume.value = readCurrentMediaVolume()
         ambientLightController.start()
         mediaRepo.startObserving()
         refreshAlarm()
@@ -296,6 +322,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     fun onResumed() {
         refreshPermissionStates()
         _batteryStatus.value = readCurrentBatteryStatus()
+        _mediaVolume.value = readCurrentMediaVolume()
         mediaRepo.startObserving()
         mediaRepo.refreshSessions()
         refreshAlarm()
@@ -399,6 +426,20 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         _selectedSettingsTab.value = initialTab
         _isSettingsOpen.value = true
         checkOtaOnSettingsOpened()
+    }
+
+    fun openNightstandFromAutoDock() {
+        _isSettingsOpen.value = false
+    }
+
+    fun checkOtaSilentlyInNightstand() {
+        if (hasCheckedOtaInSession) return
+        hasCheckedOtaInSession = true
+        viewModelScope.launch { otaRepo.checkForUpdates() }
+    }
+
+    fun dismissOtaBanner(versionCode: Int) {
+        _dismissedOtaVersionCode.value = versionCode
     }
 
     fun checkOtaOnSettingsOpened() {
@@ -676,6 +717,24 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         _showLyricsView.value = !_showLyricsView.value
     }
 
+    fun setMediaVolume(fraction: Float) {
+        val am = audioManager ?: return
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val clamped = fraction.coerceIn(0f, 1f)
+        val target = (clamped * maxVol).roundToInt().coerceIn(0, maxVol)
+        runCatching {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            _mediaVolume.value = target.toFloat() / maxVol.toFloat()
+        }
+    }
+
+    private fun readCurrentMediaVolume(): Float {
+        val am = audioManager ?: return 0.5f
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+        return current.toFloat() / maxVol.toFloat()
+    }
+
     fun openActiveMediaApp() {
         val (ok, err) = mediaRepo.openActiveMediaApp()
         if (!ok && err != null) {
@@ -894,6 +953,16 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         _ledEffectSpeed.value = speed
     }
 
+    fun setMusicLightConfig(
+        palette: MusicLightPalette,
+        style: MusicLightStyle,
+        sensitivity: Float
+    ) {
+        viewModelScope.launch {
+            settingsRepo.setMusicLightConfig(palette, style, sensitivity)
+        }
+    }
+
     fun startLedEffect(effect: LedEffectType) {
         if (effect == LedEffectType.NONE) {
             stopLedEffect()
@@ -912,28 +981,35 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         ledEffectJob = viewModelScope.launch {
-            var step = 0
+            var phase = 0.0
+            var sunsetProgress = 0.0
+            var cachedArtRef: android.graphics.Bitmap? = null
+            var cachedArtPalette: List<Int> = emptyList()
+
             while (isActive && _activeLedEffect.value == effect) {
                 val cur = settings.value
                 val masterBri = cur.ledBrightness.coerceIn(0.10f, 1f)
                 val cal = cur.ledCalibration
-                val intervalMs = _ledEffectSpeed.value.stepIntervalMs
+                val speed = _ledEffectSpeed.value
+                val intervalMs = speed.stepIntervalMs
+                val mult = speed.speedMultiplier.toDouble()
 
                 when (effect) {
                     LedEffectType.BREATHING -> {
-                        val phase = (step % 90) / 90.0 * 2.0 * PI
-                        val breathFactor = (0.08f + 0.92f * ((1.0 - cos(phase)) / 2.0).toFloat())
+                        val angle = (phase % 1.0) * 2.0 * PI
+                        val breathFactor = (0.08f + 0.92f * ((1.0 - cos(angle)) / 2.0).toFloat())
                         bleController.sendColor(
                             colorArgb = cur.ledColorArgb,
                             brightness = (masterBri * breathFactor).coerceIn(0.05f, 1f),
                             calibration = cal,
                             isContinuousUpdate = true
                         )
+                        phase += 0.011 * mult
                     }
 
                     LedEffectType.DUAL_GRADIENT -> {
-                        val phase = (step % 100) / 100.0 * 2.0 * PI
-                        val t = ((1.0 - cos(phase)) / 2.0).toFloat()
+                        val angle = (phase % 1.0) * 2.0 * PI
+                        val t = ((1.0 - cos(angle)) / 2.0).toFloat()
                         val blended = lerpArgb(cur.ledColorArgb, cur.ledSecondaryColorArgb, t)
                         bleController.sendColor(
                             colorArgb = blended,
@@ -941,10 +1017,11 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                             calibration = cal,
                             isContinuousUpdate = true
                         )
+                        phase += 0.010 * mult
                     }
 
                     LedEffectType.RAINBOW -> {
-                        val hue = ((step * 2.5f) % 360f)
+                        val hue = ((phase * 360.0) % 360.0).toFloat()
                         val rainbowArgb = AndroidColor.HSVToColor(floatArrayOf(hue, 0.95f, 1f))
                         bleController.sendColor(
                             colorArgb = rainbowArgb,
@@ -952,22 +1029,23 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                             calibration = cal,
                             isContinuousUpdate = true
                         )
+                        phase += 0.007 * mult
                     }
 
                     LedEffectType.CANDLE -> {
-                        val warmPulse = 0.65f + 0.25f * sin(step * 0.35f) + Random.nextFloat() * 0.14f
-                        val candleColor = lerpArgb(0xFFFF6D1A.toInt(), 0xFFFFB74D.toInt(), Random.nextFloat())
+                        val warmPulse = 0.65f + 0.25f * sin(phase * 14.0).toFloat() + Random.nextFloat() * 0.14f
+                        val candleColor = lerpArgb(0xFFFF6D1A.toInt(), 0xFFFFB74D.toInt(), (0.5 + 0.5 * sin(phase * 9.0)).toFloat())
                         bleController.sendColor(
                             colorArgb = candleColor,
                             brightness = (masterBri * warmPulse).coerceIn(0.15f, 1f),
                             calibration = cal,
                             isContinuousUpdate = true
                         )
+                        phase += 0.024 * mult
                     }
 
                     LedEffectType.SUNSET -> {
-                        val totalSteps = 120
-                        val progress = (step.toFloat() / totalSteps).coerceIn(0f, 1f)
+                        val progress = sunsetProgress.toFloat().coerceIn(0f, 1f)
                         val sunsetColor = if (progress < 0.5f) {
                             lerpArgb(0xFFFF9838.toInt(), 0xFFE65127.toInt(), progress * 2f)
                         } else {
@@ -980,16 +1058,41 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                             calibration = cal,
                             isContinuousUpdate = true
                         )
-                        if (step >= totalSteps) {
+                        sunsetProgress += 0.0083 * mult
+                        if (sunsetProgress >= 1.0) {
                             finishSunsetPowerOff()
                             break
                         }
                     }
 
                     LedEffectType.MUSIC_SYNC -> {
-                        val (reactiveColor, reactiveLevel) = musicLightReactor.nextColorAndLevel(
-                            isMusicPlaying = musicState.value.isPlaying,
-                            baseBrightness = masterBri
+                        val track = musicState.value
+                        if (cur.musicLightPalette == MusicLightPalette.ALBUM_ART) {
+                            if (cachedArtRef !== track.albumArt || cachedArtPalette.isEmpty()) {
+                                cachedArtRef = track.albumArt
+                                cachedArtPalette = deriveBeatPalette(
+                                    albumArt = track.albumArt,
+                                    paletteMode = cur.musicLightPalette,
+                                    primaryColorArgb = cur.ledColorArgb,
+                                    secondaryColorArgb = cur.ledSecondaryColorArgb
+                                )
+                            }
+                        } else {
+                            cachedArtPalette = deriveBeatPalette(
+                                albumArt = null,
+                                paletteMode = cur.musicLightPalette,
+                                primaryColorArgb = cur.ledColorArgb,
+                                secondaryColorArgb = cur.ledSecondaryColorArgb
+                            )
+                        }
+
+                        val (reactiveColor, reactiveLevel) = musicLightReactor.nextBeatFrame(
+                            isMusicPlaying = track.isPlaying,
+                            baseBrightness = masterBri,
+                            paletteColors = cachedArtPalette,
+                            style = cur.musicLightStyle,
+                            sensitivity = cur.musicLightSensitivity,
+                            tickIntervalMs = intervalMs
                         )
                         bleController.sendColor(
                             colorArgb = reactiveColor,
@@ -1002,7 +1105,6 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                     LedEffectType.NONE -> break
                 }
 
-                step++
                 delay(intervalMs)
             }
         }

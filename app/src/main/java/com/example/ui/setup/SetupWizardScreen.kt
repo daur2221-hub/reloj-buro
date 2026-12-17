@@ -75,6 +75,8 @@ import com.example.model.ClockSizeOption
 import com.example.model.DockDiagnosticsState
 import com.example.model.LedColorCalibration
 import com.example.model.LightResponseSpeed
+import com.example.model.MusicLightPalette
+import com.example.model.MusicLightStyle
 import com.example.model.MusicTrackState
 import com.example.model.NextAlarmInfo
 import com.example.model.PermissionStatusSnapshot
@@ -136,6 +138,7 @@ fun SetupWizardScreen(
     onSelectSleepTimeout: (Int) -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
     onRefreshMediaSession: () -> Unit,
+    onUpdateMusicLightConfig: (MusicLightPalette, MusicLightStyle, Float) -> Unit,
     onTestWeatherLive: () -> Unit,
     onSetSkippedMusicWeather: (Boolean) -> Unit,
     onOpenSystemClock: () -> Unit,
@@ -437,6 +440,7 @@ fun SetupWizardScreen(
                         onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                         onRefreshMediaSession = onRefreshMediaSession,
                         onRequestRecordAudioPermission = { audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                        onUpdateMusicLightConfig = onUpdateMusicLightConfig,
                         onRequestBlePermissions = { blePermissionLauncher.launch(requiredBlePermissions) },
                         onScanBle = {
                             if (permissions.hasBlePermissions) onScanBle()
@@ -596,8 +600,19 @@ fun SetupWizardScreen(
                 }
             }
 
-            // Footer navigation only during initial unconfigured wizard
-            if (!settings.isSetupCompleted && !showSystemTabInWizard) {
+            // Persistent footer action
+            if (settings.isSetupCompleted) {
+                Button(
+                    onClick = onDismissIfAlreadyConfigured,
+                    colors = ButtonDefaults.buttonColors(containerColor = BuroAmber, contentColor = BuroObsidian),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("settings_launch_nightstand_button")
+                ) {
+                    Text("Lanzar modo buró", fontWeight = FontWeight.SemiBold)
+                }
+            } else if (!showSystemTabInWizard) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

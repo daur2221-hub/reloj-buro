@@ -146,7 +146,7 @@ class BleLedController(private val context: Context) {
     companion object {
         // Confirmada en hardware real OPPO Reno7 + BJ_LED_M: escribir en 0000EE01 (WRITE_NR).
         const val FIXED_WRITE_CHAR_PREFIX = "0000ee01"
-        private const val CONTINUOUS_THROTTLE_MS = 38L
+        private const val CONTINUOUS_THROTTLE_MS = 30L
         private val PREFERRED_CHAR_PREFIXES = listOf(
             FIXED_WRITE_CHAR_PREFIX,
             "0000fff3",

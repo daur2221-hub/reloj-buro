@@ -24,6 +24,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Cloud
@@ -111,6 +113,7 @@ fun DuoScreen(
     lyricsState: LyricsState,
     showLyricsView: Boolean,
     musicLaunchError: String?,
+    mediaVolume: Float,
     nextAlarm: NextAlarmInfo,
     isLedOn: Boolean,
     ledColorArgb: Int,
@@ -125,6 +128,7 @@ fun DuoScreen(
     onNextTrack: () -> Unit,
     onToggleLyricsView: () -> Unit,
     onOpenMusicApp: () -> Unit,
+    onSetMediaVolume: (Float) -> Unit,
     onOpenClockApp: () -> Unit,
     onToggleLedPower: () -> Unit,
     onChangeLedColorAndBrightness: (Int, Float, Boolean) -> Unit,
@@ -279,6 +283,7 @@ fun DuoScreen(
                                 lyricsState = lyricsState,
                                 showLyricsView = showLyricsView,
                                 musicLaunchError = musicLaunchError,
+                                mediaVolume = mediaVolume,
                                 nextAlarm = nextAlarm,
                                 isLedOn = isLedOn,
                                 ledColorArgb = ledColorArgb,
@@ -292,6 +297,7 @@ fun DuoScreen(
                                 onNextTrack = onNextTrack,
                                 onToggleLyricsView = onToggleLyricsView,
                                 onOpenMusicApp = onOpenMusicApp,
+                                onSetMediaVolume = onSetMediaVolume,
                                 onOpenClockApp = onOpenClockApp,
                                 onToggleLedPower = onToggleLedPower,
                                 onChangeLedColorAndBrightness = onChangeLedColorAndBrightness,
@@ -389,6 +395,7 @@ fun DuoScreen(
                                 lyricsState = lyricsState,
                                 showLyricsView = showLyricsView,
                                 musicLaunchError = musicLaunchError,
+                                mediaVolume = mediaVolume,
                                 nextAlarm = nextAlarm,
                                 isLedOn = isLedOn,
                                 ledColorArgb = ledColorArgb,
@@ -402,6 +409,7 @@ fun DuoScreen(
                                 onNextTrack = onNextTrack,
                                 onToggleLyricsView = onToggleLyricsView,
                                 onOpenMusicApp = onOpenMusicApp,
+                                onSetMediaVolume = onSetMediaVolume,
                                 onOpenClockApp = onOpenClockApp,
                                 onToggleLedPower = onToggleLedPower,
                                 onChangeLedColorAndBrightness = onChangeLedColorAndBrightness,
@@ -451,6 +459,7 @@ private fun DuoCardBody(
     lyricsState: LyricsState,
     showLyricsView: Boolean,
     musicLaunchError: String?,
+    mediaVolume: Float,
     nextAlarm: NextAlarmInfo,
     isLedOn: Boolean,
     ledColorArgb: Int,
@@ -464,6 +473,7 @@ private fun DuoCardBody(
     onNextTrack: () -> Unit,
     onToggleLyricsView: () -> Unit,
     onOpenMusicApp: () -> Unit,
+    onSetMediaVolume: (Float) -> Unit,
     onOpenClockApp: () -> Unit,
     onToggleLedPower: () -> Unit,
     onChangeLedColorAndBrightness: (Int, Float, Boolean) -> Unit,
@@ -478,7 +488,7 @@ private fun DuoCardBody(
         DuoCardType.WEATHER -> {
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -493,37 +503,58 @@ private fun DuoCardBody(
                             imageVector = weatherIconFor(weather.condition),
                             contentDescription = "Clima",
                             tint = warmAccent,
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(48.dp)
                         )
+                        Column {
+                            Text(
+                                text = "${weather.tempC}°",
+                                fontFamily = OutfitFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 56.sp,
+                                lineHeight = 56.sp,
+                                color = primaryText
+                            )
+                            Text(
+                                text = weather.conditionLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = secondaryText
+                            )
+                        }
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "${weather.tempC}°",
-                            fontFamily = OutfitFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 58.sp,
-                            lineHeight = 58.sp,
+                            text = "${weather.highC}° / ${weather.lowC}°",
+                            style = MaterialTheme.typography.titleLarge,
                             color = primaryText
                         )
+                        val feelsText = weather.feelsLikeC?.let { "Sensación $it°" }
+                            ?: weather.locationLabel
+                        Text(
+                            text = feelsText,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = secondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Text(
-                        text = "${weather.highC}° / ${weather.lowC}°",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = secondaryText
-                    )
                 }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.04f))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     weather.hourly.take(4).forEach { hourItem ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = hourItem.hourLabel,
@@ -534,13 +565,22 @@ private fun DuoCardBody(
                                 imageVector = weatherIconFor(hourItem.condition),
                                 contentDescription = null,
                                 tint = warmAccent.copy(alpha = 0.9f),
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                             Text(
                                 text = "${hourItem.tempC}°",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = primaryText
                             )
+                            val precip = hourItem.precipChancePercent
+                            if (precip != null) {
+                                Text(
+                                    text = "$precip%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (precip >= 30) warmAccent else secondaryText
+                                )
+                            }
                         }
                     }
                 }
@@ -748,9 +788,42 @@ private fun DuoCardBody(
                             imageVector = Icons.Rounded.SkipNext,
                             contentDescription = "Siguiente",
                             tint = primaryText,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                     }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (mediaVolume <= 0.01f) Icons.AutoMirrored.Rounded.VolumeMute else Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = "Volumen multimedia",
+                        tint = secondaryText,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Slider(
+                        value = mediaVolume.coerceIn(0f, 1f),
+                        onValueChange = onSetMediaVolume,
+                        valueRange = 0f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = musicAccent,
+                            activeTrackColor = musicAccent,
+                            inactiveTrackColor = primaryText.copy(alpha = 0.14f)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(26.dp)
+                            .testTag("duo_music_volume_slider")
+                    )
+                    Text(
+                        text = "${(mediaVolume * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = secondaryText,
+                        modifier = Modifier.width(36.dp)
+                    )
                 }
             }
         }
@@ -1043,34 +1116,49 @@ private fun DuoCardBody(
                         )
                     }
 
-                    // Visual badges showing what turns off (LED + Music) without wordy subtitles
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
+                    // Clear labeled pills showing both actions on completion (LED fade + Music pause)
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.06f)),
-                            contentAlignment = Alignment.Center
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.07f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Lightbulb,
-                                contentDescription = "Apaga LED",
-                                tint = warmAccent.copy(alpha = 0.85f),
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = null,
+                                tint = warmAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Apaga LED",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = primaryText
                             )
                         }
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.06f)),
-                            contentAlignment = Alignment.Center
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.07f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MusicOff,
-                                contentDescription = "Pausa música",
-                                tint = musicAccent.copy(alpha = 0.85f),
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = null,
+                                tint = musicAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Pausa música",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = primaryText
                             )
                         }
                     }

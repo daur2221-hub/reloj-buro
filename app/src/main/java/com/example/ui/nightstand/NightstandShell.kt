@@ -31,6 +31,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.OtaStatus
 import com.example.model.AmbientLightMode
 import com.example.model.BatteryStatus
 import com.example.model.BleConnectionState
@@ -41,6 +42,8 @@ import com.example.model.GeneralTimerState
 import com.example.model.LedEffectSpeed
 import com.example.model.LedEffectType
 import com.example.model.LyricsState
+import com.example.model.MusicLightPalette
+import com.example.model.MusicLightStyle
 import com.example.model.MusicTrackState
 import com.example.model.NextAlarmInfo
 import com.example.model.NightstandPage
@@ -49,6 +52,7 @@ import com.example.ui.components.AmbientLightOverlay
 import com.example.ui.components.AntiBurnInOverlay
 import com.example.ui.components.CameraIslandOverlay
 import com.example.ui.components.DynamicSkyBackground
+import com.example.ui.components.OtaPushBanner
 import com.example.ui.components.calculateBurnInOffset
 import com.example.ui.components.deriveMusicAccentColor
 import com.example.ui.theme.BuroAmber
@@ -71,6 +75,7 @@ fun NightstandShell(
     lyricsState: LyricsState,
     showLyricsView: Boolean,
     musicLaunchError: String?,
+    mediaVolume: Float,
     nextAlarm: NextAlarmInfo,
     batteryStatus: BatteryStatus,
     generalTimer: GeneralTimerState,
@@ -87,16 +92,21 @@ fun NightstandShell(
     requiredBlePermissions: Array<String>,
     hasRecordAudioPermission: Boolean,
     musicReactorStatus: String,
+    otaStatus: OtaStatus,
+    dismissedOtaVersionCode: Int?,
     onRefreshPermissions: () -> Unit,
     onUserInteraction: () -> Unit,
     onWakeFromSleep: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenOtaSettings: () -> Unit,
+    onDismissOtaBanner: (Int) -> Unit,
     onSelectDuoCard: (DuoCardType) -> Unit,
     onToggleMusicPlayPause: () -> Unit,
     onNextTrack: () -> Unit,
     onPreviousTrack: () -> Unit,
     onToggleLyricsView: () -> Unit,
     onOpenMusicApp: () -> Unit,
+    onSetMediaVolume: (Float) -> Unit,
     onOpenClockApp: () -> Unit,
     onToggleLedPower: () -> Unit,
     onChangeLedColorAndBrightness: (Int, Float, Boolean) -> Unit,
@@ -105,6 +115,7 @@ fun NightstandShell(
     onStartLedEffect: (LedEffectType) -> Unit,
     onStopLedEffect: () -> Unit,
     onSelectLedEffectSpeed: (LedEffectSpeed) -> Unit,
+    onUpdateMusicLightConfig: (MusicLightPalette, MusicLightStyle, Float) -> Unit,
     onSelectSleepTimer: (Int?) -> Unit,
     onSetGeneralTimerMinutes: (Int) -> Unit,
     onStartOrResumeGeneralTimer: () -> Unit,
@@ -181,6 +192,7 @@ fun NightstandShell(
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
                         musicLaunchError = musicLaunchError,
+                        mediaVolume = mediaVolume,
                         nextAlarm = nextAlarm,
                         isLedOn = isLedOn,
                         ledColorArgb = settings.ledColorArgb,
@@ -195,6 +207,7 @@ fun NightstandShell(
                         onNextTrack = onNextTrack,
                         onToggleLyricsView = onToggleLyricsView,
                         onOpenMusicApp = onOpenMusicApp,
+                        onSetMediaVolume = onSetMediaVolume,
                         onOpenClockApp = onOpenClockApp,
                         onToggleLedPower = onToggleLedPower,
                         onChangeLedColorAndBrightness = onChangeLedColorAndBrightness,
@@ -211,12 +224,14 @@ fun NightstandShell(
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
                         musicLaunchError = musicLaunchError,
+                        mediaVolume = mediaVolume,
                         ambientMode = effectiveUiAmbient,
                         onToggleLyricsView = onToggleLyricsView,
                         onOpenMusicApp = onOpenMusicApp,
                         onPrevious = onPreviousTrack,
                         onTogglePlayPause = onToggleMusicPlayPause,
-                        onNext = onNextTrack
+                        onNext = onNextTrack,
+                        onSetMediaVolume = onSetMediaVolume
                     )
 
                     NightstandPage.CLOCK -> ClockScreen(
@@ -228,6 +243,7 @@ fun NightstandShell(
                         showMiniWeather = settings.clockShowMiniWeather,
                         showBattery = settings.clockShowBattery,
                         clockSize = settings.clockSize,
+                        cameraIslandMode = settings.cameraIslandMode,
                         nextAlarm = nextAlarm,
                         weather = weather,
                         batteryStatus = batteryStatus,
@@ -256,6 +272,9 @@ fun NightstandShell(
                         requiredBlePermissions = requiredBlePermissions,
                         hasRecordAudioPermission = hasRecordAudioPermission,
                         musicReactorStatus = musicReactorStatus,
+                        musicLightPalette = settings.musicLightPalette,
+                        musicLightStyle = settings.musicLightStyle,
+                        musicLightSensitivity = settings.musicLightSensitivity,
                         onRefreshPermissions = onRefreshPermissions,
                         onScanOrReconnect = onScanBle,
                         onDisconnect = onDisconnectBle,
@@ -266,7 +285,8 @@ fun NightstandShell(
                         onSelectTimerMinutes = onSelectLedTimer,
                         onStartEffect = onStartLedEffect,
                         onStopEffect = onStopLedEffect,
-                        onSelectEffectSpeed = onSelectLedEffectSpeed
+                        onSelectEffectSpeed = onSelectLedEffectSpeed,
+                        onUpdateMusicLightConfig = onUpdateMusicLightConfig
                     )
                 }
             }
@@ -319,14 +339,35 @@ fun NightstandShell(
             }
         }
 
-        // 3. Punch-hole Camera Dynamic Island overlay
-        CameraIslandOverlay(
-            mode = settings.cameraIslandMode,
+        val otaUpdate = (otaStatus as? OtaStatus.UpdateAvailable)?.remote
+        val isOtaBannerVisible = otaUpdate != null &&
+            ambientMode != AmbientLightMode.SLEEP &&
+            otaUpdate.versionCode != dismissedOtaVersionCode
+
+        // 3. Centered discreet top pill (hidden cleanly while OTA push banner is visible)
+        if (!isOtaBannerVisible) {
+            CameraIslandOverlay(
+                mode = settings.cameraIslandMode,
+                ambientMode = effectiveUiAmbient,
+                currentPage = pages[pagerState.currentPage],
+                activeDuoCard = activeDuoCard,
+                clockShowBattery = settings.clockShowBattery,
+                generalTimer = generalTimer,
+                isMusicPlaying = music.isPlaying,
+                musicAccent = islandMusicAccent,
+                batteryStatus = batteryStatus,
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+            )
+        }
+
+        // 3b. Discreet slide-down OTA push notification banner
+        OtaPushBanner(
+            otaStatus = otaStatus,
             ambientMode = effectiveUiAmbient,
-            generalTimer = generalTimer,
-            isMusicPlaying = music.isPlaying,
-            musicAccent = islandMusicAccent,
-            batteryStatus = batteryStatus
+            dismissedVersionCode = dismissedOtaVersionCode,
+            onOpenOtaUpdate = onOpenOtaSettings,
+            onDismiss = onDismissOtaBanner,
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
         )
 
         // 4. Soft 1-2px checkerboard anti-burn-in overlay (or 5s visible check pattern)

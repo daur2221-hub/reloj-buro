@@ -71,6 +71,8 @@ import com.example.model.ClockSizeOption
 import com.example.model.DockDiagnosticsState
 import com.example.model.LedColorCalibration
 import com.example.model.LightResponseSpeed
+import com.example.model.MusicLightPalette
+import com.example.model.MusicLightStyle
 import com.example.model.MusicTrackState
 import com.example.model.NextAlarmInfo
 import com.example.model.PermissionStatusSnapshot
@@ -124,6 +126,7 @@ fun SettingsTabBody(
     onOpenNotificationListenerSettings: () -> Unit,
     onRefreshMediaSession: () -> Unit,
     onRequestRecordAudioPermission: () -> Unit,
+    onUpdateMusicLightConfig: (MusicLightPalette, MusicLightStyle, Float) -> Unit,
     onRequestBlePermissions: () -> Unit,
     onScanBle: () -> Unit,
     onDisconnectBle: () -> Unit,
@@ -331,9 +334,9 @@ fun SettingsTabBody(
                 }
             }
 
-            SetupSectionCard(title = "Isla de cámara frontal") {
+            SetupSectionCard(title = "Píldora superior centrada") {
                 Text(
-                    text = "Prioridad en automático: Temporizador > Música > Batería al cargar.",
+                    text = "Centrada arriba, un solo estado a la vez (Temporizador > Música > Batería) sin duplicar lo visible.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = BuroMuted
                 )
@@ -505,6 +508,66 @@ fun SettingsTabBody(
                     text = musicReactorStatus,
                     style = MaterialTheme.typography.bodyMedium,
                     color = BuroMuted
+                )
+
+                Text("Paleta al beat", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MusicLightPalette.entries.forEach { pal ->
+                        val selected = pal == settings.musicLightPalette
+                        Surface(
+                            onClick = {
+                                onUpdateMusicLightConfig(pal, settings.musicLightStyle, settings.musicLightSensitivity)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                            border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(pal.label, style = MaterialTheme.typography.labelLarge, color = if (selected) BuroAmber else BuroIvory)
+                            }
+                        }
+                    }
+                }
+
+                Text("Estilo", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MusicLightStyle.entries.forEach { style ->
+                        val selected = style == settings.musicLightStyle
+                        Surface(
+                            onClick = {
+                                onUpdateMusicLightConfig(settings.musicLightPalette, style, settings.musicLightSensitivity)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                            border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(style.label, style = MaterialTheme.typography.labelLarge, color = if (selected) BuroAmber else BuroIvory)
+                            }
+                        }
+                    }
+                }
+
+                CalibrationSliderRow(
+                    label = "Sensibilidad al beat",
+                    valueText = "${"%.1f".format(settings.musicLightSensitivity)}x",
+                    value = settings.musicLightSensitivity,
+                    valueRange = 0.5f..1.6f,
+                    onValueChange = { next ->
+                        onUpdateMusicLightConfig(
+                            settings.musicLightPalette,
+                            settings.musicLightStyle,
+                            (next * 10f).roundToInt() / 10f
+                        )
+                    }
                 )
             }
         }
@@ -729,7 +792,15 @@ fun SettingsTabBody(
             SetupSectionCard(title = "Diagnóstico en vivo") {
                 DiagnosticStatusLine("Servicio monitor", if (dockDiagnostics.isServiceRunning) "Activo" else "Detenido", dockDiagnostics.isServiceRunning)
                 DiagnosticStatusLine("Cargador conectado", if (dockDiagnostics.isCharging) "Sí" else "No", dockDiagnostics.isCharging)
-                DiagnosticStatusLine("Orientación", if (dockDiagnostics.isLandscape) "Horizontal" else "Vertical", dockDiagnostics.isLandscape)
+                DiagnosticStatusLine("Orientación sistema", if (dockDiagnostics.isLandscape) "Horizontal" else "Vertical", dockDiagnostics.isLandscape)
+                DiagnosticStatusLine("Sensor físico", if (dockDiagnostics.isPhysicalLandscape) "Horizontal" else "Vertical", dockDiagnostics.isPhysicalLandscape)
+                DiagnosticStatusLine("Pantalla", if (dockDiagnostics.isDeviceLocked) "Bloqueada" else "Desbloqueada", true)
+                DiagnosticStatusLine(
+                    "Auto-apertura",
+                    dockDiagnostics.autoDockPendingSeconds?.let { "En ${it}s…" }
+                        ?: if (dockDiagnostics.isCharging && (dockDiagnostics.isLandscape || dockDiagnostics.isPhysicalLandscape)) "Activa" else "En espera",
+                    dockDiagnostics.autoDockPendingSeconds != null || (dockDiagnostics.isCharging && (dockDiagnostics.isLandscape || dockDiagnostics.isPhysicalLandscape))
+                )
                 DiagnosticStatusLine("Permiso overlay", if (permissions.hasOverlayPermission) "Concedido" else "Falta", permissions.hasOverlayPermission)
                 DiagnosticStatusLine("Sin ahorro de batería", if (permissions.isIgnoringBatteryOptimizations) "Sí" else "Falta", permissions.isIgnoringBatteryOptimizations)
                 Text(

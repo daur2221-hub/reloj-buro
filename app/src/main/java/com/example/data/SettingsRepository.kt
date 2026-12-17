@@ -19,6 +19,8 @@ import com.example.model.ClockSizeOption
 import com.example.model.DuoCardType
 import com.example.model.LedColorCalibration
 import com.example.model.LightResponseSpeed
+import com.example.model.MusicLightPalette
+import com.example.model.MusicLightStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -35,7 +37,7 @@ private val Context.buroDataStore: DataStore<Preferences> by preferencesDataStor
 class SettingsRepository(private val context: Context) {
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 3
+        const val CURRENT_SCHEMA_VERSION = 4
     }
 
     private object Keys {
@@ -64,6 +66,9 @@ class SettingsRepository(private val context: Context) {
         val LED_RED_GAIN = floatPreferencesKey("led_red_gain")
         val LED_GREEN_GAIN = floatPreferencesKey("led_green_gain")
         val LED_BLUE_GAIN = floatPreferencesKey("led_blue_gain")
+        val MUSIC_LIGHT_PALETTE = stringPreferencesKey("music_light_palette")
+        val MUSIC_LIGHT_STYLE = stringPreferencesKey("music_light_style")
+        val MUSIC_LIGHT_SENSITIVITY = floatPreferencesKey("music_light_sensitivity")
         val CLOCK_SHOW_DATE = booleanPreferencesKey("clock_show_date")
         val CLOCK_SHOW_ALARM = booleanPreferencesKey("clock_show_alarm")
         val CLOCK_SHOW_WEATHER = booleanPreferencesKey("clock_show_weather")
@@ -93,7 +98,6 @@ class SettingsRepository(private val context: Context) {
                     (prefs[Keys.BURN_IN_MODE]?.let { v -> BurnInMode.entries.none { it.name == v } } == true) ||
                     (prefs[Keys.LIGHT_RESPONSE_SPEED]?.let { v -> LightResponseSpeed.entries.none { it.name == v } } == true)
 
-            // Preserve setup completion smoothly when migrating schema 2 -> 3
             val validSetupDone = rawSetupDone && schemaVer >= 2 && !hasCorruptEnum
 
             BuroSettings(
@@ -132,6 +136,13 @@ class SettingsRepository(private val context: Context) {
                 ledRedGain = (prefs[Keys.LED_RED_GAIN] ?: 1.0f).coerceIn(0.3f, 1.2f),
                 ledGreenGain = (prefs[Keys.LED_GREEN_GAIN] ?: 0.85f).coerceIn(0.3f, 1.2f),
                 ledBlueGain = (prefs[Keys.LED_BLUE_GAIN] ?: 0.72f).coerceIn(0.3f, 1.2f),
+                musicLightPalette = prefs[Keys.MUSIC_LIGHT_PALETTE]?.let { name ->
+                    MusicLightPalette.entries.firstOrNull { it.name == name }
+                } ?: MusicLightPalette.ALBUM_ART,
+                musicLightStyle = prefs[Keys.MUSIC_LIGHT_STYLE]?.let { name ->
+                    MusicLightStyle.entries.firstOrNull { it.name == name }
+                } ?: MusicLightStyle.CHILL,
+                musicLightSensitivity = (prefs[Keys.MUSIC_LIGHT_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 1.6f),
                 clockShowDate = prefs[Keys.CLOCK_SHOW_DATE] ?: true,
                 clockShowAlarm = prefs[Keys.CLOCK_SHOW_ALARM] ?: true,
                 clockShowMiniWeather = prefs[Keys.CLOCK_SHOW_WEATHER] ?: true,
@@ -275,6 +286,18 @@ class SettingsRepository(private val context: Context) {
             it[Keys.LED_RED_GAIN] = calibration.redGain.coerceIn(0.3f, 1.2f)
             it[Keys.LED_GREEN_GAIN] = calibration.greenGain.coerceIn(0.3f, 1.2f)
             it[Keys.LED_BLUE_GAIN] = calibration.blueGain.coerceIn(0.3f, 1.2f)
+        }
+    }
+
+    suspend fun setMusicLightConfig(
+        palette: MusicLightPalette,
+        style: MusicLightStyle,
+        sensitivity: Float
+    ) {
+        context.buroDataStore.edit {
+            it[Keys.MUSIC_LIGHT_PALETTE] = palette.name
+            it[Keys.MUSIC_LIGHT_STYLE] = style.name
+            it[Keys.MUSIC_LIGHT_SENSITIVITY] = sensitivity.coerceIn(0.5f, 1.6f)
         }
     }
 

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,6 +72,8 @@ import com.example.model.BleConnectionState
 import com.example.model.BleDiscoveredDevice
 import com.example.model.LedEffectSpeed
 import com.example.model.LedEffectType
+import com.example.model.MusicLightPalette
+import com.example.model.MusicLightStyle
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroCardBorder
 import com.example.ui.theme.BuroCardScrim
@@ -114,6 +117,9 @@ fun LightsScreen(
     requiredBlePermissions: Array<String>,
     hasRecordAudioPermission: Boolean,
     musicReactorStatus: String,
+    musicLightPalette: MusicLightPalette,
+    musicLightStyle: MusicLightStyle,
+    musicLightSensitivity: Float,
     onRefreshPermissions: () -> Unit,
     onScanOrReconnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -125,6 +131,7 @@ fun LightsScreen(
     onStartEffect: (LedEffectType) -> Unit,
     onStopEffect: () -> Unit,
     onSelectEffectSpeed: (LedEffectSpeed) -> Unit,
+    onUpdateMusicLightConfig: (MusicLightPalette, MusicLightStyle, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val blePermissionLauncher = rememberLauncherForActivityResult(
@@ -202,8 +209,9 @@ fun LightsScreen(
                         .clip(RoundedCornerShape(24.dp))
                         .background(panelBg)
                         .border(1.dp, panelBorder, RoundedCornerShape(24.dp))
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .padding(18.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     EffectsControlSection(
                         activeEffect = activeEffect,
@@ -213,6 +221,9 @@ fun LightsScreen(
                         lastError = lastError,
                         hasRecordAudioPermission = hasRecordAudioPermission,
                         musicReactorStatus = musicReactorStatus,
+                        musicLightPalette = musicLightPalette,
+                        musicLightStyle = musicLightStyle,
+                        musicLightSensitivity = musicLightSensitivity,
                         primaryText = primaryText,
                         secondaryText = secondaryText,
                         accent = accent,
@@ -222,6 +233,7 @@ fun LightsScreen(
                         onStartEffect = onStartEffect,
                         onStopEffect = onStopEffect,
                         onSelectEffectSpeed = onSelectEffectSpeed,
+                        onUpdateMusicLightConfig = onUpdateMusicLightConfig,
                         onConnectDevice = onConnectDevice
                     )
                 }
@@ -283,6 +295,9 @@ fun LightsScreen(
                             lastError = lastError,
                             hasRecordAudioPermission = hasRecordAudioPermission,
                             musicReactorStatus = musicReactorStatus,
+                            musicLightPalette = musicLightPalette,
+                            musicLightStyle = musicLightStyle,
+                            musicLightSensitivity = musicLightSensitivity,
                             primaryText = primaryText,
                             secondaryText = secondaryText,
                             accent = accent,
@@ -292,6 +307,7 @@ fun LightsScreen(
                             onStartEffect = onStartEffect,
                             onStopEffect = onStopEffect,
                             onSelectEffectSpeed = onSelectEffectSpeed,
+                            onUpdateMusicLightConfig = onUpdateMusicLightConfig,
                             onConnectDevice = onConnectDevice
                         )
                     }
@@ -670,6 +686,9 @@ private fun EffectsControlSection(
     lastError: String?,
     hasRecordAudioPermission: Boolean,
     musicReactorStatus: String,
+    musicLightPalette: MusicLightPalette,
+    musicLightStyle: MusicLightStyle,
+    musicLightSensitivity: Float,
     primaryText: Color,
     secondaryText: Color,
     accent: Color,
@@ -677,6 +696,7 @@ private fun EffectsControlSection(
     onStartEffect: (LedEffectType) -> Unit,
     onStopEffect: () -> Unit,
     onSelectEffectSpeed: (LedEffectSpeed) -> Unit,
+    onUpdateMusicLightConfig: (MusicLightPalette, MusicLightStyle, Float) -> Unit,
     onConnectDevice: (String, String) -> Unit
 ) {
     Row(
@@ -799,33 +819,104 @@ private fun EffectsControlSection(
     }
 
     if (activeEffect == LedEffectType.MUSIC_SYNC) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(Color.White.copy(alpha = 0.05f))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = musicReactorStatus,
-                style = MaterialTheme.typography.labelMedium,
-                color = secondaryText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (!hasRecordAudioPermission) {
-                Spacer(modifier = Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = onRequestAudioPermission,
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier.height(36.dp)
-                ) {
-                    Text("Audio real", color = accent, style = MaterialTheme.typography.labelMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = musicReactorStatus,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = secondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!hasRecordAudioPermission) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = onRequestAudioPermission,
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text("Audio real", color = accent, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MusicLightPalette.entries.forEach { pal ->
+                    val selected = pal == musicLightPalette
+                    Surface(
+                        onClick = { onUpdateMusicLightConfig(pal, musicLightStyle, musicLightSensitivity) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+                        border = BorderStroke(1.dp, if (selected) accent else Color.White.copy(alpha = 0.14f)),
+                        modifier = Modifier.height(38.dp)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Text(pal.label, style = MaterialTheme.typography.labelMedium, color = if (selected) accent else primaryText)
+                        }
+                    }
+                }
+                MusicLightStyle.entries.forEach { style ->
+                    val selected = style == musicLightStyle
+                    Surface(
+                        onClick = { onUpdateMusicLightConfig(musicLightPalette, style, musicLightSensitivity) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+                        border = BorderStroke(1.dp, if (selected) accent else Color.White.copy(alpha = 0.14f)),
+                        modifier = Modifier.height(38.dp)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Text(style.label, style = MaterialTheme.typography.labelMedium, color = if (selected) accent else primaryText)
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Beat ${"%.1f".format(musicLightSensitivity)}x",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = secondaryText,
+                    modifier = Modifier.width(66.dp)
+                )
+                Slider(
+                    value = musicLightSensitivity.coerceIn(0.5f, 1.6f),
+                    onValueChange = { next ->
+                        onUpdateMusicLightConfig(
+                            musicLightPalette,
+                            musicLightStyle,
+                            (next * 10f).roundToInt() / 10f
+                        )
+                    },
+                    valueRange = 0.5f..1.6f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = primaryText.copy(alpha = 0.14f)
+                    ),
+                    modifier = Modifier.weight(1f).height(26.dp)
+                )
             }
         }
     }
