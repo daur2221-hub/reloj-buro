@@ -35,12 +35,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AmbientLightMode
 import com.example.model.BatteryStatus
 import com.example.model.CameraIslandMode
+import com.example.model.ClockColorPreset
+import com.example.model.ClockFontStyle
+import com.example.model.ClockFontWeightOption
 import com.example.model.ClockSizeOption
 import com.example.model.GeneralTimerState
 import com.example.model.NextAlarmInfo
@@ -51,8 +56,29 @@ import com.example.ui.theme.BuroIvory
 import com.example.ui.theme.BuroMuted
 import com.example.ui.theme.BuroNightRed
 import com.example.ui.theme.BuroSuccess
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.PlayfairFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.SpaceGroteskFontFamily
+
+fun resolveClockFontFamily(style: ClockFontStyle): FontFamily = when (style) {
+    ClockFontStyle.OUTFIT -> OutfitFontFamily
+    ClockFontStyle.SPACE_GROTESK -> SpaceGroteskFontFamily
+    ClockFontStyle.JETBRAINS_MONO -> JetBrainsMonoFontFamily
+    ClockFontStyle.PLAYFAIR -> PlayfairFontFamily
+}
+
+fun resolveClockFontWeight(weight: ClockFontWeightOption): FontWeight = when (weight) {
+    ClockFontWeightOption.LIGHT -> FontWeight.Light
+    ClockFontWeightOption.MEDIUM -> FontWeight.Medium
+    ClockFontWeightOption.BOLD -> FontWeight.Bold
+}
+
+fun resolveClockTextColor(
+    preset: ClockColorPreset,
+    ambientMode: AmbientLightMode
+): Color = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else Color(preset.argb)
 
 @Composable
 fun ClockScreen(
@@ -64,6 +90,10 @@ fun ClockScreen(
     showMiniWeather: Boolean,
     showBattery: Boolean,
     clockSize: ClockSizeOption,
+    clockFontStyle: ClockFontStyle = ClockFontStyle.OUTFIT,
+    clockFontWeight: ClockFontWeightOption = ClockFontWeightOption.MEDIUM,
+    clockColorPreset: ClockColorPreset = ClockColorPreset.IVORY,
+    clockCustomLabel: String = "",
     cameraIslandMode: CameraIslandMode = CameraIslandMode.AUTO,
     nextAlarm: NextAlarmInfo,
     weather: WeatherData,
@@ -75,7 +105,9 @@ fun ClockScreen(
     modifier: Modifier = Modifier
 ) {
     val isNight = ambientMode == AmbientLightMode.NIGHT
-    val timeColor = if (isNight) BuroNightRed else BuroIvory
+    val timeColor = resolveClockTextColor(clockColorPreset, ambientMode)
+    val clockFontFamily = resolveClockFontFamily(clockFontStyle)
+    val clockWeight = resolveClockFontWeight(clockFontWeight)
     val dateColor = if (isNight) BuroNightRed.copy(alpha = 0.7f) else BuroMuted
     val accent = if (isNight) BuroNightRed else BuroAmber
     val chipBg = if (isNight) Color(0x88140202) else Color.White.copy(alpha = 0.08f)
@@ -90,7 +122,8 @@ fun ClockScreen(
             .padding(horizontal = 28.dp, vertical = 20.dp)
     ) {
         val baseTimeSp = if (maxWidth >= 520.dp) 132f else 90f
-        val scaledTimeSp = (baseTimeSp * clockSize.scaleFactor).sp
+        val monoFactor = if (clockFontStyle == ClockFontStyle.JETBRAINS_MONO) 0.88f else 1f
+        val scaledTimeSp = (baseTimeSp * clockSize.scaleFactor * monoFactor).sp
         val dateSizeSp = if (maxWidth >= 520.dp) (24f * clockSize.scaleFactor).coerceIn(18f, 30f).sp else 20.sp
 
         Column(
@@ -98,13 +131,30 @@ fun ClockScreen(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.align(Alignment.Center)
         ) {
+            if (clockCustomLabel.isNotBlank()) {
+                Text(
+                    text = clockCustomLabel.trim(),
+                    fontFamily = PlusJakartaFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    letterSpacing = 1.4.sp,
+                    color = accent.copy(alpha = if (isNight) 0.85f else 0.92f),
+                    maxLines = 1,
+                    modifier = Modifier.testTag("full_clock_custom_label")
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+
             Text(
                 text = formattedTime,
-                fontFamily = OutfitFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = scaledTimeSp,
-                lineHeight = scaledTimeSp,
-                letterSpacing = (-4).sp,
+                style = TextStyle(
+                    fontFamily = clockFontFamily,
+                    fontWeight = clockWeight,
+                    fontSize = scaledTimeSp,
+                    lineHeight = scaledTimeSp,
+                    letterSpacing = (-3).sp,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = timeColor,
                 maxLines = 1,
                 modifier = Modifier

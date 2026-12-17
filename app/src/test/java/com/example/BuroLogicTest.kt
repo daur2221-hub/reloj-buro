@@ -4,8 +4,14 @@ import androidx.compose.ui.unit.IntOffset
 import com.example.data.LyricsRepository
 import com.example.data.calibrateAndScaleRgb
 import com.example.model.BurnInMode
+import com.example.model.BuroSettings
+import com.example.model.CinemaTone
+import com.example.model.ClockColorPreset
+import com.example.model.ClockFontStyle
+import com.example.model.ClockFontWeightOption
 import com.example.model.LedColorCalibration
 import com.example.model.LedEffectSpeed
+import com.example.model.LedEffectType
 import com.example.model.LightResponseSpeed
 import com.example.ui.components.calculateBurnInOffset
 import com.example.ui.components.findActiveLyricIndex
@@ -13,16 +19,18 @@ import com.example.ui.components.findProportionalPlainLyricIndex
 import com.example.ui.components.formatDurationPair
 import com.example.ui.nightstand.formatRemainingMmSs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BuroLogicTest {
 
     @Test
-    fun burnInOffset_isZeroWhenOff_andCyclesWithinTwoPixelsWhenVerySoft() {
-        assertEquals(IntOffset.Zero, calculateBurnInOffset(5L, BurnInMode.OFF))
+    fun burnInOffset_isZeroWhenOffOrNotEngaged_andCyclesWithinTwoPixelsWhenEngaged() {
+        assertEquals(IntOffset.Zero, calculateBurnInOffset(5L, BurnInMode.OFF, isEngaged = true))
+        assertEquals(IntOffset.Zero, calculateBurnInOffset(5L, BurnInMode.VERY_SOFT, isEngaged = false))
 
-        val offsets = (0L..12L).map { calculateBurnInOffset(it, BurnInMode.VERY_SOFT) }
+        val offsets = (0L..12L).map { calculateBurnInOffset(it, BurnInMode.VERY_SOFT, isEngaged = true) }
         assertTrue(offsets.all { it.x in -2..2 && it.y in -2..2 })
         assertTrue(offsets.distinct().size > 1)
     }
@@ -100,5 +108,22 @@ class BuroLogicTest {
             assertTrue(speeds[i].speedMultiplier > speeds[i - 1].speedMultiplier)
             assertTrue(speeds[i].stepIntervalMs <= speeds[i - 1].stepIntervalMs)
         }
+    }
+
+    @Test
+    fun v015Models_haveExpectedEffectsCinemaAndClockDefaults() {
+        val effectNames = LedEffectType.entries.map { it.name }
+        assertFalse(effectNames.contains("CANDLE"))
+        assertTrue(effectNames.containsAll(listOf("SUNSET", "SUNRISE", "SUNSET_SUNRISE_CYCLE", "CINEMA", "MUSIC_SYNC")))
+
+        assertEquals(listOf("Rojo tenue", "Ámbar cálido"), CinemaTone.entries.map { it.label })
+
+        val defaults = BuroSettings()
+        assertEquals(5, defaults.burnInDelayMinutes)
+        assertEquals(CinemaTone.RED, defaults.cinemaTone)
+        assertTrue(defaults.cinemaBrightness in 0.10f..0.20f)
+        assertEquals(ClockFontStyle.OUTFIT, defaults.clockFontStyle)
+        assertEquals(ClockFontWeightOption.MEDIUM, defaults.clockFontWeight)
+        assertEquals(ClockColorPreset.IVORY, defaults.clockColorPreset)
     }
 }

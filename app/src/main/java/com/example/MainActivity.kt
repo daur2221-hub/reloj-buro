@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
@@ -41,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private var launchedViaAutoDock = false
     private var sawChargingSession = false
     private var isInWizardMode = false
+    private var isForegroundStarted by mutableStateOf(false)
 
     private val powerAndCloseReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -112,6 +115,7 @@ class MainActivity : ComponentActivity() {
                 val dockDiagnostics by viewModel.dockDiagnostics.collectAsStateWithLifecycle()
                 val ambientMode by viewModel.ambientMode.collectAsStateWithLifecycle()
                 val isTemporarilyBright by viewModel.isTemporarilyBright.collectAsStateWithLifecycle()
+                val isAntiBurnInEngaged by viewModel.isAntiBurnInEngaged.collectAsStateWithLifecycle()
                 val burnInTestVisible by viewModel.burnInTestVisible.collectAsStateWithLifecycle()
                 val currentLux by viewModel.currentLux.collectAsStateWithLifecycle()
                 val hasLightSensor by viewModel.hasLightSensor.collectAsStateWithLifecycle()
@@ -169,6 +173,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Pause DockMonitorService polling & accelerometer whenever Nightstand is actively open
+                LaunchedEffect(isForegroundStarted, isSettingsLoaded, showWizard) {
+                    if (isSettingsLoaded) {
+                        DockMonitorService.setNightstandActive(
+                            applicationContext,
+                            active = isForegroundStarted && !showWizard
+                        )
+                    }
+                }
+
                 // Adjust physical window brightness by ambient light mode & temporary interaction lift
                 LaunchedEffect(ambientMode, isTemporarilyBright, showWizard, isSettingsLoaded) {
                     if (!isSettingsLoaded) return@LaunchedEffect
@@ -220,6 +234,7 @@ class MainActivity : ComponentActivity() {
                         onOpenBatteryOptimizationSettings = viewModel::openBatteryOptimizationSettings,
                         onOpenAppDetailsSettings = viewModel::openAppDetailsSettings,
                         onSelectBurnInMode = viewModel::setBurnInMode,
+                        onSelectBurnInDelayMinutes = viewModel::setBurnInDelayMinutes,
                         onTriggerBurnInTest = viewModel::triggerVisibleBurnInTest,
                         onUpdateClockCustomization = viewModel::setClockCustomization,
                         onSelectCameraIslandMode = viewModel::setCameraIslandMode,
@@ -269,6 +284,7 @@ class MainActivity : ComponentActivity() {
                         settings = settings,
                         ambientMode = ambientMode,
                         isTemporarilyBright = isTemporarilyBright,
+                        isAntiBurnInEngaged = isAntiBurnInEngaged,
                         burnInTestVisible = burnInTestVisible,
                         activeDuoCard = activeDuoCard,
                         weather = weather,
@@ -316,6 +332,7 @@ class MainActivity : ComponentActivity() {
                         onStartLedEffect = viewModel::startLedEffect,
                         onStopLedEffect = viewModel::stopLedEffect,
                         onSelectLedEffectSpeed = viewModel::setLedEffectSpeed,
+                        onUpdateCinemaConfig = viewModel::setCinemaConfig,
                         onUpdateMusicLightConfig = viewModel::setMusicLightConfig,
                         onSelectSleepTimer = viewModel::startSleepTimer,
                         onSetGeneralTimerMinutes = viewModel::setGeneralTimerMinutes,
@@ -380,6 +397,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        isForegroundStarted = true
         viewModel.onForegroundStarted()
     }
 
@@ -389,6 +407,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        isForegroundStarted = false
+        DockMonitorService.setNightstandActive(applicationContext, false)
         viewModel.onForegroundStopped()
         super.onStop()
     }

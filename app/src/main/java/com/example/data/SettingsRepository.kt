@@ -15,6 +15,10 @@ import com.example.model.BleProtocolVariant
 import com.example.model.BurnInMode
 import com.example.model.BuroSettings
 import com.example.model.CameraIslandMode
+import com.example.model.CinemaTone
+import com.example.model.ClockColorPreset
+import com.example.model.ClockFontStyle
+import com.example.model.ClockFontWeightOption
 import com.example.model.ClockSizeOption
 import com.example.model.DuoCardType
 import com.example.model.LedColorCalibration
@@ -37,7 +41,7 @@ private val Context.buroDataStore: DataStore<Preferences> by preferencesDataStor
 class SettingsRepository(private val context: Context) {
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 4
+        const val CURRENT_SCHEMA_VERSION = 5
     }
 
     private object Keys {
@@ -45,6 +49,7 @@ class SettingsRepository(private val context: Context) {
         val SETUP_COMPLETED = booleanPreferencesKey("setup_completed")
         val DEFAULT_DUO_CARD = stringPreferencesKey("default_duo_card")
         val BURN_IN_MODE = stringPreferencesKey("burn_in_mode")
+        val BURN_IN_DELAY_MINUTES = intPreferencesKey("burn_in_delay_minutes")
         val LIGHT_RESPONSE_SPEED = stringPreferencesKey("light_response_speed")
         val CUSTOM_NIGHT_LUX = floatPreferencesKey("custom_night_lux")
         val NIGHT_RETURN_DELAY_SEC = intPreferencesKey("night_return_delay_sec")
@@ -62,6 +67,8 @@ class SettingsRepository(private val context: Context) {
         val LED_COLOR_ARGB = intPreferencesKey("led_color_argb")
         val LED_SECONDARY_COLOR_ARGB = intPreferencesKey("led_secondary_color_argb")
         val LED_BRIGHTNESS = floatPreferencesKey("led_brightness")
+        val CINEMA_TONE = stringPreferencesKey("cinema_tone")
+        val CINEMA_BRIGHTNESS = floatPreferencesKey("cinema_brightness")
         val LED_GAMMA = floatPreferencesKey("led_gamma")
         val LED_RED_GAIN = floatPreferencesKey("led_red_gain")
         val LED_GREEN_GAIN = floatPreferencesKey("led_green_gain")
@@ -74,6 +81,11 @@ class SettingsRepository(private val context: Context) {
         val CLOCK_SHOW_WEATHER = booleanPreferencesKey("clock_show_weather")
         val CLOCK_SHOW_BATTERY = booleanPreferencesKey("clock_show_battery")
         val CLOCK_SIZE = stringPreferencesKey("clock_size")
+        val CLOCK_FONT_STYLE = stringPreferencesKey("clock_font_style")
+        val CLOCK_FONT_WEIGHT = stringPreferencesKey("clock_font_weight")
+        val CLOCK_COLOR_PRESET = stringPreferencesKey("clock_color_preset")
+        val CLOCK_CUSTOM_LABEL = stringPreferencesKey("clock_custom_label")
+        val CLOCK_USE_24_HOUR = booleanPreferencesKey("clock_use_24_hour")
         val CAMERA_ISLAND_MODE = stringPreferencesKey("camera_island_mode")
         val SUNRISE_ALARM_ENABLED = booleanPreferencesKey("sunrise_alarm_enabled")
         val SUNRISE_LEAD_MINUTES = intPreferencesKey("sunrise_lead_minutes")
@@ -109,6 +121,9 @@ class SettingsRepository(private val context: Context) {
                 burnInMode = prefs[Keys.BURN_IN_MODE]?.let { name ->
                     BurnInMode.entries.firstOrNull { it.name == name }
                 } ?: BurnInMode.VERY_SOFT,
+                burnInDelayMinutes = (prefs[Keys.BURN_IN_DELAY_MINUTES] ?: 5).let { v ->
+                    if (v in listOf(3, 5, 10)) v else 5
+                },
                 lightResponseSpeed = prefs[Keys.LIGHT_RESPONSE_SPEED]?.let { name ->
                     LightResponseSpeed.entries.firstOrNull { it.name == name }
                 } ?: LightResponseSpeed.STANDARD,
@@ -132,6 +147,10 @@ class SettingsRepository(private val context: Context) {
                 ledColorArgb = prefs[Keys.LED_COLOR_ARGB] ?: 0xFFFF9838.toInt(),
                 ledSecondaryColorArgb = prefs[Keys.LED_SECONDARY_COLOR_ARGB] ?: 0xFF64B5F6.toInt(),
                 ledBrightness = (prefs[Keys.LED_BRIGHTNESS] ?: 0.85f).coerceIn(0.05f, 1f),
+                cinemaTone = prefs[Keys.CINEMA_TONE]?.let { name ->
+                    CinemaTone.entries.firstOrNull { it.name == name }
+                } ?: CinemaTone.RED,
+                cinemaBrightness = (prefs[Keys.CINEMA_BRIGHTNESS] ?: 0.14f).coerceIn(0.10f, 0.20f),
                 ledGamma = (prefs[Keys.LED_GAMMA] ?: 2.2f).coerceIn(1.2f, 3.2f),
                 ledRedGain = (prefs[Keys.LED_RED_GAIN] ?: 1.0f).coerceIn(0.3f, 1.2f),
                 ledGreenGain = (prefs[Keys.LED_GREEN_GAIN] ?: 0.85f).coerceIn(0.3f, 1.2f),
@@ -150,6 +169,17 @@ class SettingsRepository(private val context: Context) {
                 clockSize = prefs[Keys.CLOCK_SIZE]?.let { name ->
                     ClockSizeOption.entries.firstOrNull { it.name == name }
                 } ?: ClockSizeOption.STANDARD,
+                clockFontStyle = prefs[Keys.CLOCK_FONT_STYLE]?.let { name ->
+                    ClockFontStyle.entries.firstOrNull { it.name == name }
+                } ?: ClockFontStyle.OUTFIT,
+                clockFontWeight = prefs[Keys.CLOCK_FONT_WEIGHT]?.let { name ->
+                    ClockFontWeightOption.entries.firstOrNull { it.name == name }
+                } ?: ClockFontWeightOption.MEDIUM,
+                clockColorPreset = prefs[Keys.CLOCK_COLOR_PRESET]?.let { name ->
+                    ClockColorPreset.entries.firstOrNull { it.name == name }
+                } ?: ClockColorPreset.IVORY,
+                clockCustomLabel = prefs[Keys.CLOCK_CUSTOM_LABEL] ?: "",
+                clockUse24Hour = prefs[Keys.CLOCK_USE_24_HOUR] ?: true,
                 cameraIslandMode = prefs[Keys.CAMERA_ISLAND_MODE]?.let { name ->
                     CameraIslandMode.entries.firstOrNull { it.name == name }
                 } ?: CameraIslandMode.AUTO,
@@ -206,6 +236,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setBurnInMode(mode: BurnInMode) {
         context.buroDataStore.edit { it[Keys.BURN_IN_MODE] = mode.name }
+    }
+
+    suspend fun setBurnInDelayMinutes(minutes: Int) {
+        val valid = if (minutes in listOf(3, 5, 10)) minutes else 5
+        context.buroDataStore.edit { it[Keys.BURN_IN_DELAY_MINUTES] = valid }
     }
 
     suspend fun setLightResponseSpeed(speed: LightResponseSpeed) {
@@ -301,12 +336,24 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setCinemaConfig(tone: CinemaTone, brightness: Float) {
+        context.buroDataStore.edit {
+            it[Keys.CINEMA_TONE] = tone.name
+            it[Keys.CINEMA_BRIGHTNESS] = brightness.coerceIn(0.10f, 0.20f)
+        }
+    }
+
     suspend fun setClockCustomization(
         showDate: Boolean,
         showAlarm: Boolean,
         showMiniWeather: Boolean,
         showBattery: Boolean,
-        clockSize: ClockSizeOption
+        clockSize: ClockSizeOption,
+        fontStyle: ClockFontStyle,
+        fontWeight: ClockFontWeightOption,
+        colorPreset: ClockColorPreset,
+        customLabel: String,
+        use24Hour: Boolean
     ) {
         context.buroDataStore.edit {
             it[Keys.CLOCK_SHOW_DATE] = showDate
@@ -314,6 +361,11 @@ class SettingsRepository(private val context: Context) {
             it[Keys.CLOCK_SHOW_WEATHER] = showMiniWeather
             it[Keys.CLOCK_SHOW_BATTERY] = showBattery
             it[Keys.CLOCK_SIZE] = clockSize.name
+            it[Keys.CLOCK_FONT_STYLE] = fontStyle.name
+            it[Keys.CLOCK_FONT_WEIGHT] = fontWeight.name
+            it[Keys.CLOCK_COLOR_PRESET] = colorPreset.name
+            it[Keys.CLOCK_CUSTOM_LABEL] = customLabel.take(28)
+            it[Keys.CLOCK_USE_24_HOUR] = use24Hour
         }
     }
 

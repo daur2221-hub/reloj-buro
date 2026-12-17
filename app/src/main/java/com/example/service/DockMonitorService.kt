@@ -1,6 +1,7 @@
 package com.example.service
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.Notification
@@ -23,6 +24,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -56,10 +58,33 @@ class DockMonitorService : Service() {
         const val NOTIFICATION_ID = 701
         const val EXTRA_AUTO_DOCKED = "extra_auto_docked"
         const val ACTION_CLOSE_BURO = "com.example.ACTION_CLOSE_BURO"
+        private const val ACTION_NIGHTSTAND_STATE = "com.example.ACTION_NIGHTSTAND_STATE"
+        private const val ACTION_LOCKED_POLL_PING = "com.example.ACTION_LOCKED_POLL_PING"
+        private const val EXTRA_NIGHTSTAND_ACTIVE = "extra_nightstand_active"
+        private const val POLL_PING_REQUEST_CODE = 702
         private const val AUTO_DOCK_HOLD_SECONDS = 15
+        private const val INTERACTIVE_POLL_INTERVAL_MS = 4_000L
+        private const val LOCKED_IDLE_POLL_INTERVAL_MS = 10_000L
 
         private val _diagnostics = MutableStateFlow(DockDiagnosticsState())
         val diagnostics: StateFlow<DockDiagnosticsState> = _diagnostics.asStateFlow()
+
+        @Volatile
+        private var nightstandActiveFlag = false
+
+        fun setNightstandActive(context: Context, active: Boolean) {
+            if (nightstandActiveFlag == active) return
+            nightstandActiveFlag = active
+            if (canStartForegroundService(context) && _diagnostics.value.isServiceRunning) {
+                runCatching {
+                    val intent = Intent(context, DockMonitorService::class.java).apply {
+                        action = ACTION_NIGHTSTAND_STATE
+                        putExtra(EXTRA_NIGHTSTAND_ACTIVE, active)
+                    }
+                    context.startService(intent)
+                }
+            }
+        }
 
         fun isIgnoringBatteryOptimizations(context: Context): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
@@ -115,6 +140,9 @@ class DockMonitorService : Service() {
     private lateinit var alarmRepository: AlarmRepository
     private var sensorManager: SensorManager? = null
     private var accelerometer: Sensor? = null
+    private var powerManager: PowerManager? = null
+    private var alarmManager: AlarmManager? = null
+    private var countdownWakeLock: PowerManager.WakeLock? = null
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     private var wasCharging = false
@@ -128,11 +156,12 @@ class DockMonitorService : Service() {
 
     private val accelListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
+            if (nightstandActiveFlag) return
             if (event.sensor.type != Sensor.TYPE_ACCELEROMETER || event.values.size < 3) return
             val x = abs(event.values[0])
             val y = abs(event.values[1])
-            // Horizontal stand or sideways: lateral gravity clearly exceeds vertical gravity
-            val nextPhysicalLandscape = x > 4.2f && x > y * 1.25f
+            // Tilted nightstand dock or flat sideways landscape
+            val nextPhysicalLandscape = x > 2.8f && x > y * 1.25f
             if (nextPhysicalLandscape != isPhysicalLandscape) {
                 isPhysicalLandscape = nextPhysicalLandscape
                 evaluateDockState()
@@ -151,13 +180,24 @@ class DockMonitorService : Service() {
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
                     recordEvent("Cargador desconectado")
+                    lastAutoLaunched = false
+                    evaluateDockState()
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    if (!nightstandActiveFlag) {
+                        lastAutoLaunched = false
+                    }
                     evaluateDockState()
                 }
                 Intent.ACTION_BATTERY_CHANGED,
                 Intent.ACTION_CONFIGURATION_CHANGED,
-                Intent.ACTION_SCREEN_OFF,
                 Intent.ACTION_SCREEN_ON,
                 Intent.ACTION_USER_PRESENT -> evaluateDockState()
+                ACTION_LOCKED_POLL_PING -> {
+                    if (!nightstandActiveFlag) {
+                        evaluateDockState(fromWakePing = true)
+                    }
+                }
                 AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED -> {
                     scope.launch {
                         val s = runCatching { settingsRepository.settingsFlow.first() }.getOrNull() ?: return@launch
@@ -175,6 +215,8 @@ class DockMonitorService : Service() {
         alarmRepository = AlarmRepository(applicationContext)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
         createChannel()
 
         val startedOk = runCatching {
@@ -213,6 +255,7 @@ class DockMonitorService : Service() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(ACTION_LOCKED_POLL_PING)
             addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
         }
         runCatching {
@@ -225,7 +268,6 @@ class DockMonitorService : Service() {
             AppDiagnosticLogger.logError("Activación automática", "Error registrando receptor de carga", err)
         }
 
-        startWatchdog()
         evaluateDockState()
     }
 
@@ -234,17 +276,24 @@ class DockMonitorService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_NIGHTSTAND_STATE) {
+            nightstandActiveFlag = intent.getBooleanExtra(EXTRA_NIGHTSTAND_ACTIVE, false)
+            if (!nightstandActiveFlag) {
+                lastAutoLaunched = false
+            }
+        }
         evaluateDockState()
         return START_STICKY
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (foregroundStarted) evaluateDockState()
+        if (foregroundStarted && !nightstandActiveFlag) evaluateDockState()
     }
 
     override fun onDestroy() {
-        pendingLaunchJob?.cancel()
+        cancelPendingAutoDock()
+        cancelLockedPollPing()
         watchdogJob?.cancel()
         unregisterAccelerometer()
         _diagnostics.value = _diagnostics.value.copy(
@@ -258,14 +307,50 @@ class DockMonitorService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun startWatchdog() {
-        watchdogJob?.cancel()
+    private fun startWatchdogIfNeeded() {
+        if (watchdogJob?.isActive == true) return
         watchdogJob = scope.launch {
-            while (isActive) {
-                delay(3_000L)
-                evaluateDockState()
+            while (isActive && !nightstandActiveFlag) {
+                delay(INTERACTIVE_POLL_INTERVAL_MS)
+                if (!nightstandActiveFlag) {
+                    evaluateDockState()
+                }
             }
         }
+    }
+
+    private fun stopWatchdog() {
+        watchdogJob?.cancel()
+        watchdogJob = null
+    }
+
+    private fun scheduleLockedPollPing() {
+        val am = alarmManager ?: return
+        val pi = PendingIntent.getBroadcast(
+            this,
+            POLL_PING_REQUEST_CODE,
+            Intent(ACTION_LOCKED_POLL_PING).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val triggerAt = SystemClock.elapsedRealtime() + LOCKED_IDLE_POLL_INTERVAL_MS
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            } else {
+                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            }
+        }
+    }
+
+    private fun cancelLockedPollPing() {
+        val am = alarmManager ?: return
+        val pi = PendingIntent.getBroadcast(
+            this,
+            POLL_PING_REQUEST_CODE,
+            Intent(ACTION_LOCKED_POLL_PING).setPackage(packageName),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) ?: return
+        runCatching { am.cancel(pi) }
     }
 
     private fun updateSensorRegistration(shouldMonitor: Boolean) {
@@ -292,43 +377,87 @@ class DockMonitorService : Service() {
         AppDiagnosticLogger.logInfo("Activación", msg)
     }
 
-    private fun evaluateDockState() {
+    private fun evaluateDockState(fromWakePing: Boolean = false) {
         val isCharging = isDeviceCharging()
-        updateSensorRegistration(shouldMonitor = isCharging)
-
         val isSystemLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val isHorizontal = isSystemLandscape || isPhysicalLandscape
         val isLocked = isDeviceLocked()
+        val isInteractive = powerManager?.isInteractive ?: true
+        val canOverlays = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false)
+        val batteryOptIgnored = isIgnoringBatteryOptimizations(this)
 
         _diagnostics.value = _diagnostics.value.copy(
             isServiceRunning = foregroundStarted,
             isCharging = isCharging,
             isLandscape = isSystemLandscape,
             isPhysicalLandscape = isPhysicalLandscape,
-            isDeviceLocked = isLocked
+            isDeviceLocked = isLocked,
+            isInteractive = isInteractive,
+            canDrawOverlays = canOverlays,
+            isBatteryOptIgnored = batteryOptIgnored
         )
 
         scope.launch {
             val settings = runCatching { settingsRepository.settingsFlow.first() }.getOrNull()
                 ?: return@launch
-            if (!settings.isSetupCompleted || !settings.autoDockEnabled || settings.skippedAutoDock) {
+
+            if (!isCharging && wasCharging) {
+                lastAutoLaunched = false
                 cancelPendingAutoDock()
+                runCatching {
+                    sendBroadcast(Intent(ACTION_CLOSE_BURO).setPackage(packageName))
+                }
+            }
+
+            if (nightstandActiveFlag) {
+                // Once in Nightstand mode: stop periodic polling and accelerometer; keep only charger disconnect listener
+                stopWatchdog()
+                cancelLockedPollPing()
+                cancelPendingAutoDock()
+                unregisterAccelerometer()
                 wasCharging = isCharging
                 return@launch
             }
 
-            if (isCharging && isHorizontal) {
+            if (!settings.isSetupCompleted || !settings.autoDockEnabled || settings.skippedAutoDock) {
+                stopWatchdog()
+                cancelLockedPollPing()
+                cancelPendingAutoDock()
+                unregisterAccelerometer()
+                wasCharging = isCharging
+                return@launch
+            }
+
+            val shouldPoll = isCharging && !nightstandActiveFlag
+            updateSensorRegistration(shouldMonitor = shouldPoll)
+
+            if (shouldPoll) {
+                startWatchdogIfNeeded()
+                if (!isInteractive && pendingLaunchJob == null && !lastAutoLaunched) {
+                    scheduleLockedPollPing()
+                    if (fromWakePing) {
+                        // Keep CPU awake briefly (~350ms) to allow accelerometer to deliver one sample while screen is off
+                        acquireShortPollSampleWakeLock()
+                    }
+                } else {
+                    cancelLockedPollPing()
+                }
+            } else {
+                stopWatchdog()
+                cancelLockedPollPing()
+            }
+
+            val refreshedHorizontal =
+                (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) || isPhysicalLandscape
+
+            if (isCharging && refreshedHorizontal) {
                 if (!lastAutoLaunched && pendingLaunchJob == null) {
                     startAutoDockCountdown()
                 }
             } else {
                 cancelPendingAutoDock()
-                if (!isCharging && wasCharging) {
-                    lastAutoLaunched = false
-                    runCatching {
-                        sendBroadcast(Intent(ACTION_CLOSE_BURO).setPackage(packageName))
-                    }
-                } else if (!isCharging || !isHorizontal) {
+                if (!isCharging || !refreshedHorizontal) {
                     lastAutoLaunched = false
                 }
             }
@@ -337,27 +466,67 @@ class DockMonitorService : Service() {
         }
     }
 
+    private fun acquireShortPollSampleWakeLock() {
+        val pm = powerManager ?: return
+        runCatching {
+            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "buro:lockedSensorSample")
+            wl.acquire(450L)
+        }
+    }
+
+    private fun acquireCountdownWakeLock() {
+        val pm = powerManager ?: return
+        releaseCountdownWakeLock()
+        runCatching {
+            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "buro:autoDockCountdown")
+            wl.setReferenceCounted(false)
+            wl.acquire(22_000L)
+            countdownWakeLock = wl
+        }
+    }
+
+    private fun releaseCountdownWakeLock() {
+        runCatching {
+            if (countdownWakeLock?.isHeld == true) {
+                countdownWakeLock?.release()
+            }
+        }
+        countdownWakeLock = null
+    }
+
     private fun startAutoDockCountdown() {
         pendingLaunchJob?.cancel()
-        recordEvent("Cargando en horizontal · confirmando en ${AUTO_DOCK_HOLD_SECONDS}s")
-        pendingLaunchJob = scope.launch {
-            for (sec in AUTO_DOCK_HOLD_SECONDS downTo 1) {
-                _diagnostics.value = _diagnostics.value.copy(autoDockPendingSeconds = sec)
-                delay(1_000L)
-                val stillCharging = isDeviceCharging()
-                val stillHorizontal =
-                    (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) || isPhysicalLandscape
-                if (!stillCharging || !stillHorizontal) {
-                    _diagnostics.value = _diagnostics.value.copy(autoDockPendingSeconds = null)
-                    pendingLaunchJob = null
-                    return@launch
-                }
-            }
+        cancelLockedPollPing()
+        acquireCountdownWakeLock()
+        val lockedTag = if (isDeviceLocked()) "pantalla bloqueada" else "desbloqueada"
+        recordEvent("Cargando en horizontal ($lockedTag) · abriendo en ${AUTO_DOCK_HOLD_SECONDS}s")
 
-            _diagnostics.value = _diagnostics.value.copy(autoDockPendingSeconds = null)
-            pendingLaunchJob = null
-            lastAutoLaunched = true
-            launchNightstandDirect()
+        pendingLaunchJob = scope.launch {
+            try {
+                for (sec in AUTO_DOCK_HOLD_SECONDS downTo 1) {
+                    if (nightstandActiveFlag) {
+                        _diagnostics.value = _diagnostics.value.copy(autoDockPendingSeconds = null)
+                        return@launch
+                    }
+                    _diagnostics.value = _diagnostics.value.copy(autoDockPendingSeconds = sec)
+                    delay(1_000L)
+                    val stillCharging = isDeviceCharging()
+                    val stillHorizontal =
+                        (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) || isPhysicalLandscape
+                    if (!stillCharging || !stillHorizontal) {
+                        recordEvent("Cuenta cancelada (se quitó cargador o posición horizontal)")
+                        _diagnostics.value = _diagnostics.value.copy(autoDockPendingSeconds = null)
+                        return@launch
+                    }
+                }
+
+                _diagnostics.value = _diagnostics.value.copy(autoDockPendingSeconds = null)
+                lastAutoLaunched = true
+                launchNightstandDirect()
+            } finally {
+                pendingLaunchJob = null
+                releaseCountdownWakeLock()
+            }
         }
     }
 
@@ -367,6 +536,7 @@ class DockMonitorService : Service() {
             pendingLaunchJob = null
             _diagnostics.value = _diagnostics.value.copy(autoDockPendingSeconds = null)
         }
+        releaseCountdownWakeLock()
     }
 
     private fun launchNightstandDirect() {
@@ -374,6 +544,7 @@ class DockMonitorService : Service() {
             Settings.canDrawOverlays(this)
 
         if (!canLaunchFromBg) {
+            lastAutoLaunched = false
             recordEvent("Falta permiso 'Mostrar sobre otras apps' para abrir solo")
             return
         }
@@ -388,9 +559,34 @@ class DockMonitorService : Service() {
             )
             putExtra(EXTRA_AUTO_DOCKED, true)
         }
+
+        val launchedViaPendingIntent = runCatching {
+            val pi = PendingIntent.getActivity(
+                this,
+                703,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val opts = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                pi.send(this, 0, null, null, null, null, opts.toBundle())
+            } else {
+                pi.send()
+            }
+            true
+        }.getOrDefault(false)
+
+        if (launchedViaPendingIntent) {
+            recordEvent("Abierto automáticamente en modo buró")
+            return
+        }
+
         runCatching {
             startActivity(launchIntent)
-            recordEvent("Abierto automáticamente en modo reloj")
+            recordEvent("Abierto automáticamente en modo buró")
         }.onFailure { err ->
             lastAutoLaunched = false
             AppDiagnosticLogger.logError(
@@ -403,7 +599,7 @@ class DockMonitorService : Service() {
 
     @Suppress("DEPRECATION")
     private fun wakeScreenBrieflyIfOff() {
-        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        val pm = powerManager ?: return
         if (!pm.isInteractive) {
             runCatching {
                 val wl = pm.newWakeLock(

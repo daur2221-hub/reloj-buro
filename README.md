@@ -6,10 +6,10 @@
 
 - **Reloj adaptativo y cielo en vivo:** Fondo dinámico según la hora del día con reloj personalizable (fecha, próxima alarma, clima mini, batería y tamaño).
 - **Modo Duo (hora fija + tarjetas deslizables):** Hora centrada a la izquierda y tarjetas verticales intercambiables a la derecha para Clima, Música, Alarma, Luces LED, Dormir y Temporizador general.
-- **Protección AMOLED y modo noche rojo:** Desplazamiento sutil de píxeles cada minuto, malla anti-quemadura opcional y filtro rojo nocturno automático basado en el sensor de luz ambiental, con pausa temporal al tocar la pantalla y suspensión tras inactividad en oscuridad total.
+- **Protección AMOLED y modo noche rojo:** Desplazamiento sutil de píxeles cada minuto, malla ajedrez anti-quemadura activada tras inactividad configurable (3, 5 o 10 min) en cualquier modo y filtro rojo nocturno automático basado en el sensor de luz ambiental.
 - **Música del sistema y letras sincronizadas:** Lee la sesión multimedia activa (`MediaSessionManager`), extrae acentos de la carátula, controla el volumen multimedia del sistema y muestra letras estilo historia sincronizadas mediante LRCLIB.
-- **Tira LED BLE (`BJ_LED_M` / `0000EE01`):** Envío continuo sin espera de confirmación (`WRITE_NR`), calibración gamma/RGB, rueda de color, efectos fluidos (respiración, degradado, arcoíris, vela, atardecer), modo ritmo al beat y alarma de amanecer gradual.
-- **Activación automática:** Servicio en primer plano + `DreamService` para abrir en modo buró al estar cargando en horizontal (incluso sobre pantalla de bloqueo) y cerrar al desconectar el cargador.
+- **Tira LED BLE (`BJ_LED_M` / `0000EE01`):** Envío continuo sin espera de confirmación (`WRITE_NR`), calibración gamma/RGB, rueda de color flotante, efectos fluidos (respiración, degradado, arcoíris, atardecer/amanecer graduales y ciclo alternado), modo Cine tenue (rojo/ámbar 10–20%) y ritmo al beat con audio real.
+- **Activación automática:** Servicio en primer plano + `DreamService` con revisión periódica para abrir en modo buró al cargar en horizontal (bloqueado y desbloqueado) y cerrar al desconectar el cargador.
 
 ## Requisitos y compilación
 
@@ -40,12 +40,14 @@ Formato de `version.json`:
 
 ```json
 {
-  "versionName": "0.1.4",
-  "versionCode": 5,
-  "apkUrl": "https://github.com/daur2221-hub/reloj-buro/releases/download/v0.1.4/reloj-buro-0.1.4-debug.apk"
+  "versionName": "0.1.5",
+  "versionCode": 6,
+  "apkUrl": "https://github.com/daur2221-hub/reloj-buro/releases/download/v0.1.5/reloj-buro-0.1.5-debug.apk"
 }
 ```
 
-## Licencia
+## Créditos y licencia
+
+App vibe codeada, hecha con amor por **David**, **Alma** y **Google AI Studio**.
 
 Distribuido bajo licencia **MIT**. Consulta el archivo [LICENSE](LICENSE) para más detalles.

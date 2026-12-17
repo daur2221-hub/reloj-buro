@@ -109,7 +109,10 @@ class MusicLightReactor(private val context: Context) {
     @Volatile
     private var latestBassEnergy: Float? = null
 
-    private var rollingBassAvg = 0.22f
+    @Volatile
+    private var latestWaveformEnergy: Float? = null
+
+    private var rollingBassAvg = 0.20f
     private var beatEnvelope = 0.35f
     private var lastBeatMs = 0L
     private var paletteIndex = 0
@@ -127,22 +130,54 @@ class MusicLightReactor(private val context: Context) {
         stop()
         if (!hasAudioPermission()) {
             _isRealAudioActive.value = false
-            _modeStatusText.value = "Pulso simulado (falta permiso de audio)"
+            _modeStatusText.value = "Pulso simulado (falta permiso de audio/micrófono)"
+            AppDiagnosticLogger.logInfo(
+                "Luces Música",
+                "Permiso RECORD_AUDIO no concedido; usando pulso simulado."
+            )
             return
         }
 
-        val created = runCatching {
-            val range = Visualizer.getCaptureSizeRange()
-            val desiredSize = 512.coerceIn(range[0], range[1])
-            val vis = Visualizer(0).apply {
-                captureSize = desiredSize
-                setDataCaptureListener(
+        val range = runCatching { Visualizer.getCaptureSizeRange() }.getOrElse { intArrayOf(128, 1024) }
+        val candidateSizes = listOf(
+            256.coerceIn(range[0], range[1]),
+            512.coerceIn(range[0], range[1]),
+            range[0]
+        ).distinct()
+
+        var lastError: Throwable? = null
+        var activeCaptureSize = candidateSizes.first()
+        var activeRate = 0
+
+        for (size in candidateSizes) {
+            val attempt = runCatching {
+                val vis = Visualizer(0)
+                vis.enabled = false
+                vis.captureSize = size
+                val rate = Visualizer.getMaxCaptureRate().coerceIn(1_000, 20_000)
+                val status = vis.setDataCaptureListener(
                     object : Visualizer.OnDataCaptureListener {
                         override fun onWaveFormDataCapture(
                             v: Visualizer?,
                             waveform: ByteArray?,
                             samplingRate: Int
-                        ) = Unit
+                        ) {
+                            if (waveform == null || waveform.isEmpty()) return
+                            var sumAbs = 0f
+                            val step = (waveform.size / 64).coerceAtLeast(1)
+                            var count = 0
+                            var idx = 0
+                            while (idx < waveform.size) {
+                                val sample = (waveform[idx].toInt() and 0xFF) - 128
+                                sumAbs += abs(sample)
+                                count++
+                                idx += step
+                            }
+                            if (count > 0) {
+                                val avgAmp = sumAbs / count.toFloat()
+                                latestWaveformEnergy = (avgAmp / 44f).coerceIn(0.04f, 1.0f)
+                            }
+                        }
 
                         override fun onFftDataCapture(
                             v: Visualizer?,
@@ -156,38 +191,63 @@ class MusicLightReactor(private val context: Context) {
                             for (i in 1..maxBassBin) {
                                 val re = fft[2 * i].toFloat()
                                 val im = fft[2 * i + 1].toFloat()
-                                // Weight lowest bins heavier to isolate kick/bass hits
                                 val weight = if (i <= 2) 1.35f else 0.85f
                                 bassSum += hypot(re, im) * weight
                             }
                             val avgMag = bassSum / maxBassBin
-                            latestBassEnergy = (avgMag / 62f).coerceIn(0.05f, 1.0f)
+                            latestBassEnergy = (avgMag / 58f).coerceIn(0.04f, 1.0f)
                         }
                     },
-                    Visualizer.getMaxCaptureRate().coerceAtMost(20_000),
-                    false,
+                    rate,
+                    true,
                     true
                 )
-                enabled = true
+                if (status != Visualizer.SUCCESS) {
+                    vis.release()
+                    error("setDataCaptureListener retornó código $status")
+                }
+                val enableStatus = vis.setEnabled(true)
+                if (enableStatus != Visualizer.SUCCESS && !vis.enabled) {
+                    vis.release()
+                    error("setEnabled(true) retornó código $enableStatus")
+                }
+                visualizer = vis
+                activeCaptureSize = size
+                activeRate = rate
+                true
             }
-            visualizer = vis
-            true
-        }.onFailure { err ->
-            AppDiagnosticLogger.logError("Luces Música", "Visualizer real no disponible; usando pulso simulado", err)
-        }.getOrDefault(false)
+            if (attempt.isSuccess) {
+                lastError = null
+                break
+            } else {
+                lastError = attempt.exceptionOrNull()
+            }
+        }
 
-        if (created) {
+        if (visualizer != null) {
             _isRealAudioActive.value = true
-            _modeStatusText.value = "Audio real al beat activo"
+            _modeStatusText.value = "Audio real del sistema activo"
+            AppDiagnosticLogger.logInfo(
+                "Luces Música",
+                "Visualizer(0) real iniciado (captureSize=$activeCaptureSize, rate=${activeRate}mHz)."
+            )
         } else {
             _isRealAudioActive.value = false
-            _modeStatusText.value = "Pulso simulado (Visualizer bloqueado)"
+            val errDetail = lastError?.let { "${it.javaClass.simpleName}: ${it.message.orEmpty().take(60)}" }
+                ?: "error desconocido"
+            _modeStatusText.value = "Pulso simulado (Visualizer bloqueado: ${lastError?.javaClass?.simpleName ?: "sistema"})"
+            AppDiagnosticLogger.logError(
+                "Luces Música",
+                "Visualizer(0) bloqueado en este dispositivo ($errDetail); usando pulso simulado.",
+                lastError
+            )
         }
     }
 
     fun stop() {
         latestBassEnergy = null
-        rollingBassAvg = 0.22f
+        latestWaveformEnergy = null
+        rollingBassAvg = 0.20f
         beatEnvelope = 0.35f
         lastBeatMs = 0L
         currentDisplayColor = null
@@ -214,21 +274,21 @@ class MusicLightReactor(private val context: Context) {
         val safePalette = paletteColors.ifEmpty { listOf(0xFFFF9838.toInt()) }
         val nowMs = System.currentTimeMillis()
         val sens = sensitivity.coerceIn(0.5f, 1.6f)
-        val realBass = latestBassEnergy
+        val realEnergy = latestBassEnergy ?: latestWaveformEnergy
 
-        if (_isRealAudioActive.value && realBass != null) {
-            rollingBassAvg = rollingBassAvg * 0.90f + realBass * 0.10f
-            val thresholdFactor = (1.34f - (sens - 0.5f) * 0.24f).coerceIn(1.06f, 1.48f)
-            val minEnergyGate = (0.26f / sens).coerceIn(0.12f, 0.45f)
-            val cooldownMs = if (style == MusicLightStyle.PARTY) 165L else 300L
+        if (_isRealAudioActive.value && realEnergy != null) {
+            rollingBassAvg = rollingBassAvg * 0.90f + realEnergy * 0.10f
+            val thresholdFactor = (1.32f - (sens - 0.5f) * 0.24f).coerceIn(1.05f, 1.46f)
+            val minEnergyGate = (0.22f / sens).coerceIn(0.10f, 0.42f)
+            val cooldownMs = if (style == MusicLightStyle.PARTY) 160L else 290L
 
-            val isBeatHit = realBass > rollingBassAvg * thresholdFactor &&
-                realBass > minEnergyGate &&
+            val isBeatHit = realEnergy > rollingBassAvg * thresholdFactor &&
+                realEnergy > minEnergyGate &&
                 (nowMs - lastBeatMs) >= cooldownMs
 
             if (isBeatHit) {
                 lastBeatMs = nowMs
-                beatEnvelope = (0.72f + 0.28f * sens).coerceIn(0.75f, 1.0f)
+                beatEnvelope = (0.74f + 0.26f * sens).coerceIn(0.75f, 1.0f)
                 if (safePalette.size > 1) {
                     paletteIndex = (paletteIndex + 1) % safePalette.size
                 }
@@ -238,7 +298,7 @@ class MusicLightReactor(private val context: Context) {
                 beatEnvelope = maxOf(floor, beatEnvelope * decay)
             }
         } else if (isMusicPlaying) {
-            // Deterministic 118 BPM fallback when hardware blocks Visualizer
+            // Deterministic 118 BPM fallback when hardware blocks Visualizer or stream silent
             simulatedBeatAccumMs += tickIntervalMs
             val beatPeriodMs = if (style == MusicLightStyle.PARTY) 508L else 760L
             if (simulatedBeatAccumMs >= beatPeriodMs) {

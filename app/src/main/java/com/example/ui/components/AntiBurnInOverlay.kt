@@ -23,8 +23,12 @@ import androidx.compose.ui.unit.dp
 import com.example.model.BurnInMode
 import com.example.ui.theme.BuroCardBorder
 
-fun calculateBurnInOffset(minuteTick: Long, mode: BurnInMode): IntOffset {
-    if (mode == BurnInMode.OFF) return IntOffset.Zero
+fun calculateBurnInOffset(
+    minuteTick: Long,
+    mode: BurnInMode,
+    isEngaged: Boolean = true
+): IntOffset {
+    if (mode == BurnInMode.OFF || !isEngaged) return IntOffset.Zero
     val pattern = listOf(
         IntOffset(0, 0),
         IntOffset(1, 0),
@@ -43,17 +47,19 @@ fun calculateBurnInOffset(minuteTick: Long, mode: BurnInMode): IntOffset {
 
 /**
  * Patrón de ajedrez muy suave de 1-2 píxeles blanco/negro alternados cada minuto.
- * Cuando testHighVisibility es true (prueba breve de 5 s desde Configuración),
- * aumenta el contraste y celda para comprobar visualmente que el overlay funciona.
+ * Se activa tras el tiempo sin interacción configurado (3, 5 o 10 min) en cualquier modo,
+ * o durante la prueba visual de 5 s desde Configuración.
  */
 @Composable
 fun AntiBurnInOverlay(
     minuteTick: Long,
     mode: BurnInMode,
+    isEngaged: Boolean = true,
     testHighVisibility: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    if (mode == BurnInMode.OFF && !testHighVisibility) return
+    val active = (mode != BurnInMode.OFF && isEngaged) || testHighVisibility
+    if (!active) return
 
     val phase = (minuteTick % 2L).toInt()
 

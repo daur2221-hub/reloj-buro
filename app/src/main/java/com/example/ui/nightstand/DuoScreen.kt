@@ -73,11 +73,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AmbientLightMode
+import com.example.model.ClockColorPreset
+import com.example.model.ClockFontStyle
+import com.example.model.ClockFontWeightOption
+import com.example.model.ClockSizeOption
 import com.example.model.DuoCardType
 import com.example.model.GeneralTimerState
 import com.example.model.LedEffectType
@@ -106,6 +111,12 @@ import kotlin.math.roundToInt
 fun DuoScreen(
     formattedTime: String,
     formattedDate: String,
+    clockSize: ClockSizeOption = ClockSizeOption.STANDARD,
+    clockFontStyle: ClockFontStyle = ClockFontStyle.OUTFIT,
+    clockFontWeight: ClockFontWeightOption = ClockFontWeightOption.MEDIUM,
+    clockColorPreset: ClockColorPreset = ClockColorPreset.IVORY,
+    clockCustomLabel: String = "",
+    clockShowDate: Boolean = true,
     activeCard: DuoCardType,
     ambientMode: AmbientLightMode,
     weather: WeatherData,
@@ -159,6 +170,10 @@ fun DuoScreen(
     }
 
     val primaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroIvory
+    val clockColor = resolveClockTextColor(clockColorPreset, ambientMode)
+    val clockFamily = resolveClockFontFamily(clockFontStyle)
+    val clockWeight = resolveClockFontWeight(clockFontWeight)
+    val monoScale = if (clockFontStyle == ClockFontStyle.JETBRAINS_MONO) 0.86f else 1f
     val secondaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed.copy(alpha = 0.65f) else BuroMuted
     val warmAccent = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroAmber
     val musicAccent = remember(music.albumArt, ambientMode) {
@@ -170,9 +185,10 @@ fun DuoScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 32.dp, end = 18.dp, top = 20.dp, bottom = 24.dp)
+            .padding(start = 32.dp, end = 18.dp, top = 26.dp, bottom = 24.dp)
     ) {
         val isWide = maxWidth >= 500.dp
+        val duoTimeSp = (104f * clockSize.scaleFactor * monoScale).coerceIn(72f, 122f).sp
 
         if (isWide) {
             Row(
@@ -180,7 +196,7 @@ fun DuoScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // Left: Centered digital clock + date (tapping opens system Clock app)
+                // Left: Centered digital clock + optional label + date
                 Column(
                     modifier = Modifier
                         .weight(1.0f)
@@ -196,25 +212,42 @@ fun DuoScreen(
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                             .testTag("duo_clock_tap")
                     ) {
+                        if (clockCustomLabel.isNotBlank()) {
+                            Text(
+                                text = clockCustomLabel.trim(),
+                                style = MaterialTheme.typography.labelLarge,
+                                letterSpacing = 1.2.sp,
+                                color = warmAccent.copy(alpha = 0.9f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("duo_clock_custom_label")
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
                         Text(
                             text = formattedTime,
-                            fontFamily = OutfitFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 104.sp,
-                            lineHeight = 104.sp,
-                            letterSpacing = (-3).sp,
-                            color = primaryText,
+                            style = TextStyle(
+                                fontFamily = clockFamily,
+                                fontWeight = clockWeight,
+                                fontSize = duoTimeSp,
+                                lineHeight = duoTimeSp,
+                                letterSpacing = (-3).sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = clockColor,
                             maxLines = 1,
                             modifier = Modifier.testTag("duo_clock_time")
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = formattedDate,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = secondaryText,
-                            maxLines = 1,
-                            modifier = Modifier.testTag("duo_clock_date")
-                        )
+                        if (clockShowDate) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = formattedDate,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = secondaryText,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("duo_clock_date")
+                            )
+                        }
                     }
 
                     if ((generalTimer.isRunning || generalTimer.isFinished) &&
@@ -347,18 +380,31 @@ fun DuoScreen(
                         .clickable(onClick = onOpenClockApp)
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
+                    if (clockCustomLabel.isNotBlank()) {
+                        Text(
+                            text = clockCustomLabel.trim(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = warmAccent,
+                            maxLines = 1
+                        )
+                    }
                     Text(
                         text = formattedTime,
-                        fontFamily = OutfitFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 78.sp,
-                        color = primaryText
+                        style = TextStyle(
+                            fontFamily = clockFamily,
+                            fontWeight = clockWeight,
+                            fontSize = (78f * clockSize.scaleFactor * monoScale).coerceIn(58f, 90f).sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = clockColor
                     )
-                    Text(
-                        text = formattedDate,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = secondaryText
-                    )
+                    if (clockShowDate) {
+                        Text(
+                            text = formattedDate,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = secondaryText
+                        )
+                    }
                 }
 
                 Row(
@@ -594,7 +640,7 @@ private fun DuoCardBody(
 
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Header: clickable art + title/artist opens active player
                 Row(
@@ -605,7 +651,7 @@ private fun DuoCardBody(
                     val bmp = music.albumArt
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(54.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(BuroSurfaceElevated)
                             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
@@ -625,7 +671,7 @@ private fun DuoCardBody(
                                 imageVector = Icons.Rounded.MusicNote,
                                 contentDescription = "Abrir reproductor",
                                 tint = musicAccent,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }
@@ -674,12 +720,16 @@ private fun DuoCardBody(
                     }
                 }
 
-                // Middle: Large readable Instagram-style lyric view OR EQ waveform
+                // Middle: balanced dark-scrim box for Instagram-style lyrics or centered EQ
+                val duoLyricsBg = if (ambientMode == AmbientLightMode.NIGHT) Color(0xCC120202) else Color(0xAA080C14)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(duoLyricsBg)
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                         .clickable(onClick = onOpenMusicApp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -846,17 +896,37 @@ private fun DuoCardBody(
                     .clickable(onClick = onOpenClockApp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "PRÓXIMA ALARMA",
+                        style = MaterialTheme.typography.labelLarge,
+                        letterSpacing = 1.sp,
+                        color = warmAccent
+                    )
+                    Text(
+                        text = if (nextAlarm.isEnabled) "Activa" else "Inactiva",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (nextAlarm.isEnabled) warmAccent else secondaryText
+                    )
+                }
+
+                // Centered ring + big alarm time (no empty void)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        modifier = Modifier.size(64.dp),
+                        modifier = Modifier.size(68.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val strokeWidth = 5.dp.toPx()
+                            val strokeWidth = 5.5.dp.toPx()
                             drawArc(
                                 color = primaryText.copy(alpha = 0.14f),
                                 startAngle = -90f,
@@ -882,27 +952,36 @@ private fun DuoCardBody(
                         )
                     }
 
-                    Text(
-                        text = nextAlarm.formattedTime ?: "--:--",
-                        fontFamily = OutfitFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 54.sp,
-                        color = primaryText
-                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = nextAlarm.formattedTime ?: "--:--",
+                            fontFamily = OutfitFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 52.sp,
+                            lineHeight = 52.sp,
+                            color = primaryText
+                        )
+                        Text(
+                            text = "Toca para abrir Reloj",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = secondaryText
+                        )
+                    }
                 }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.04f))
+                        .background(Color.White.copy(alpha = 0.05f))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = nextAlarm.remainingText ?: "Sin alarma",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = nextAlarm.remainingText ?: "Sin alarma configurada",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (nextAlarm.isEnabled) warmAccent else secondaryText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -930,7 +1009,7 @@ private fun DuoCardBody(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(46.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -963,17 +1042,24 @@ private fun DuoCardBody(
                             }
                         }
 
-                        Text(
-                            text = when {
-                                !isLedOn -> "Apagada"
-                                activeLedEffect != LedEffectType.NONE -> activeLedEffect.label
-                                else -> "Encendida"
-                            },
-                            fontFamily = OutfitFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 24.sp,
-                            color = primaryText
-                        )
+                        Column {
+                            Text(
+                                text = "TIRA LED",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = secondaryText
+                            )
+                            Text(
+                                text = when {
+                                    !isLedOn -> "Apagada"
+                                    activeLedEffect != LedEffectType.NONE -> activeLedEffect.label
+                                    else -> "Encendida"
+                                },
+                                fontFamily = OutfitFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 22.sp,
+                                color = primaryText
+                            )
+                        }
                     }
 
                     IconButton(
@@ -1002,18 +1088,35 @@ private fun DuoCardBody(
                     }
                 }
 
-                // Brightness slider
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lightbulb,
-                        contentDescription = "Brillo",
-                        tint = orbColor,
-                        modifier = Modifier.size(18.dp)
-                    )
+                // Labeled brightness control
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lightbulb,
+                                contentDescription = "Brillo",
+                                tint = orbColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Brillo",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = primaryText
+                            )
+                        }
+                        Text(
+                            text = "${(ledBrightness * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = warmAccent
+                        )
+                    }
                     Slider(
                         value = ledBrightness,
                         onValueChange = { next ->
@@ -1029,29 +1132,41 @@ private fun DuoCardBody(
                             inactiveTrackColor = primaryText.copy(alpha = 0.14f)
                         ),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
+                            .height(30.dp)
                             .testTag("duo_lights_brightness_slider")
-                    )
-                    Text(
-                        text = "${(ledBrightness * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = secondaryText,
-                        modifier = Modifier.width(42.dp)
                     )
                 }
 
-                // 5-min step off-timer slider
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Timer,
-                        contentDescription = "Apagado programado",
-                        tint = if (ledTimerRemainingSec != null) warmAccent else secondaryText,
-                        modifier = Modifier.size(18.dp)
-                    )
+                // Labeled auto-off timer control
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = "Apagado programado",
+                                tint = if (ledTimerRemainingSec != null) warmAccent else secondaryText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Apagado automático",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = primaryText
+                            )
+                        }
+                        Text(
+                            text = ledTimerRemainingSec?.let { formatRemainingMmSs(it) } ?: "Sin límite",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (ledTimerRemainingSec != null) warmAccent else secondaryText
+                        )
+                    }
                     Slider(
                         value = displayedOffMin.toFloat(),
                         onValueChange = { raw ->
@@ -1067,14 +1182,9 @@ private fun DuoCardBody(
                             inactiveTrackColor = primaryText.copy(alpha = 0.14f)
                         ),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
+                            .height(30.dp)
                             .testTag("duo_lights_timer_slider")
-                    )
-                    Text(
-                        text = ledTimerRemainingSec?.let { formatRemainingMmSs(it) } ?: "Sin",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (ledTimerRemainingSec != null) warmAccent else secondaryText,
-                        modifier = Modifier.width(48.dp)
                     )
                 }
             }
@@ -1101,66 +1211,82 @@ private fun DuoCardBody(
                             imageVector = Icons.Rounded.Bedtime,
                             contentDescription = "Dormir",
                             tint = warmAccent,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Dormir",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = primaryText
+                            )
+                            Text(
+                                text = "Apaga LED y pausa música",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = secondaryText
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = if (isRunning) {
+                            formatRemainingMmSs(sleepTimerRemainingSec!!)
+                        } else {
+                            "${sleepMinutesChoice}m"
+                        },
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 36.sp,
+                        color = if (isRunning) warmAccent else primaryText
+                    )
+                }
+
+                // Clear action chips on completion
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lightbulb,
+                            contentDescription = null,
+                            tint = warmAccent,
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = if (isRunning) {
-                                formatRemainingMmSs(sleepTimerRemainingSec!!)
-                            } else {
-                                "${sleepMinutesChoice}m"
-                            },
-                            fontFamily = OutfitFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 36.sp,
+                            text = "Apaga tira LED",
+                            style = MaterialTheme.typography.labelMedium,
                             color = primaryText
                         )
                     }
-
-                    // Clear labeled pills showing both actions on completion (LED fade + Music pause)
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(Color.White.copy(alpha = 0.07f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lightbulb,
-                                contentDescription = null,
-                                tint = warmAccent,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "Apaga LED",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = primaryText
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(Color.White.copy(alpha = 0.07f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicOff,
-                                contentDescription = null,
-                                tint = musicAccent,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "Pausa música",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = primaryText
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.MusicOff,
+                            contentDescription = null,
+                            tint = musicAccent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Pausa música",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = primaryText
+                        )
                     }
                 }
 
@@ -1180,6 +1306,7 @@ private fun DuoCardBody(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(30.dp)
                         .testTag("duo_sleep_slider")
                 )
 
@@ -1219,6 +1346,9 @@ private fun DuoCardBody(
         DuoCardType.GENERAL_TIMER -> {
             val isRunning = generalTimer.isRunning
             val isFinished = generalTimer.isFinished
+            val timerFrac = if (generalTimer.totalSeconds > 0) {
+                (generalTimer.remainingSeconds.toFloat() / generalTimer.totalSeconds.toFloat()).coerceIn(0f, 1f)
+            } else 0f
 
             Column(
                 modifier = Modifier.fillMaxSize(),
@@ -1237,42 +1367,103 @@ private fun DuoCardBody(
                             imageVector = Icons.Rounded.Timer,
                             contentDescription = "Temporizador",
                             tint = warmAccent,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                         Text(
-                            text = formatRemainingMmSs(generalTimer.remainingSeconds),
-                            fontFamily = OutfitFontFamily,
+                            text = "Temporizador",
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 44.sp,
-                            color = if (isFinished) warmAccent else primaryText,
-                            modifier = Modifier.testTag("duo_general_timer_readout")
+                            color = primaryText
                         )
                     }
-                    if (!isRunning && !generalTimer.isPaused && !isFinished) {
+                    Text(
+                        text = formatRemainingMmSs(generalTimer.remainingSeconds),
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 40.sp,
+                        color = if (isFinished || isRunning) warmAccent else primaryText,
+                        modifier = Modifier.testTag("duo_general_timer_readout")
+                    )
+                }
+
+                if (isRunning || generalTimer.isPaused || isFinished) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { if (isFinished) 0f else timerFrac },
+                            color = warmAccent,
+                            trackColor = primaryText.copy(alpha = 0.14f),
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
                         Text(
-                            text = "${generalTimer.selectedMinutes}m",
-                            style = MaterialTheme.typography.titleLarge,
+                            text = when {
+                                isFinished -> "Tiempo completado"
+                                generalTimer.isPaused -> "Pausado (${generalTimer.selectedMinutes} min)"
+                                else -> "En curso (${generalTimer.selectedMinutes} min)"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
                             color = secondaryText
                         )
                     }
-                }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(5, 10, 15, 30).forEach { preset ->
+                                val selected = generalTimer.selectedMinutes == preset
+                                Surface(
+                                    onClick = { onSetGeneralTimerMinutes(preset) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) warmAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) warmAccent else Color.White.copy(alpha = 0.12f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .height(48.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${preset}m",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) warmAccent else primaryText
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
-                Slider(
-                    value = generalTimer.selectedMinutes.toFloat(),
-                    onValueChange = { raw ->
-                        onSetGeneralTimerMinutes(raw.roundToInt().coerceIn(1, 60))
-                    },
-                    enabled = !isRunning && !isFinished,
-                    valueRange = 1f..60f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = warmAccent,
-                        activeTrackColor = warmAccent,
-                        inactiveTrackColor = primaryText.copy(alpha = 0.14f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("duo_general_timer_slider")
-                )
+                        Slider(
+                            value = generalTimer.selectedMinutes.toFloat(),
+                            onValueChange = { raw ->
+                                onSetGeneralTimerMinutes(raw.roundToInt().coerceIn(1, 60))
+                            },
+                            valueRange = 1f..60f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = warmAccent,
+                                activeTrackColor = warmAccent,
+                                inactiveTrackColor = primaryText.copy(alpha = 0.14f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(30.dp)
+                                .testTag("duo_general_timer_slider")
+                        )
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

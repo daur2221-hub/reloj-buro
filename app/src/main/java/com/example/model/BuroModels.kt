@@ -61,6 +61,28 @@ enum class ClockSizeOption(val label: String, val scaleFactor: Float) {
     LARGE("Grande", 1.15f)
 }
 
+enum class ClockFontStyle(val label: String) {
+    OUTFIT("Outfit"),
+    SPACE_GROTESK("Space Grotesk"),
+    JETBRAINS_MONO("JetBrains Mono"),
+    PLAYFAIR("Playfair")
+}
+
+enum class ClockFontWeightOption(val label: String) {
+    LIGHT("Ligero"),
+    MEDIUM("Medio"),
+    BOLD("Grueso")
+}
+
+enum class ClockColorPreset(val label: String, val argb: Long) {
+    IVORY("Marfil", 0xFFF4EFE6L),
+    AMBER("Ámbar", 0xFFFFB74DL),
+    ICE("Hielo", 0xFFB3E5FCL),
+    MINT("Menta", 0xFFA5D6A7L),
+    CORAL("Coral", 0xFFFFAB91L),
+    WHITE("Blanco puro", 0xFFFFFFFFL)
+}
+
 enum class CameraIslandMode(val label: String) {
     AUTO("Automática"),
     BATTERY("Solo batería"),
@@ -89,9 +111,16 @@ enum class LedEffectType(val label: String) {
     BREATHING("Respiración"),
     DUAL_GRADIENT("Degradado"),
     RAINBOW("Arcoíris"),
-    CANDLE("Vela"),
     SUNSET("Atardecer"),
+    SUNRISE("Amanecer"),
+    SUNSET_SUNRISE_CYCLE("Atardecer / Amanecer"),
+    CINEMA("Cine"),
     MUSIC_SYNC("Música")
+}
+
+enum class CinemaTone(val label: String, val colorArgb: Int) {
+    RED("Rojo tenue", 0xFFE53935.toInt()),
+    AMBER("Ámbar cálido", 0xFFFF9838.toInt())
 }
 
 /**
@@ -131,10 +160,11 @@ data class LedColorCalibration(
 )
 
 data class BuroSettings(
-    val configSchemaVersion: Int = 4,
+    val configSchemaVersion: Int = 5,
     val isSetupCompleted: Boolean = false,
     val defaultDuoCard: DuoCardType = DuoCardType.WEATHER,
     val burnInMode: BurnInMode = BurnInMode.VERY_SOFT,
+    val burnInDelayMinutes: Int = 5,
     val lightResponseSpeed: LightResponseSpeed = LightResponseSpeed.STANDARD,
     val customNightLuxThreshold: Float? = null,
     val nightReturnDelaySec: Int = 15,
@@ -152,6 +182,8 @@ data class BuroSettings(
     val ledColorArgb: Int = 0xFFFF9838.toInt(),
     val ledSecondaryColorArgb: Int = 0xFF64B5F6.toInt(),
     val ledBrightness: Float = 0.85f,
+    val cinemaTone: CinemaTone = CinemaTone.RED,
+    val cinemaBrightness: Float = 0.14f,
     val ledGamma: Float = 2.2f,
     val ledRedGain: Float = 1.0f,
     val ledGreenGain: Float = 0.85f,
@@ -164,6 +196,11 @@ data class BuroSettings(
     val clockShowMiniWeather: Boolean = true,
     val clockShowBattery: Boolean = true,
     val clockSize: ClockSizeOption = ClockSizeOption.STANDARD,
+    val clockFontStyle: ClockFontStyle = ClockFontStyle.OUTFIT,
+    val clockFontWeight: ClockFontWeightOption = ClockFontWeightOption.MEDIUM,
+    val clockColorPreset: ClockColorPreset = ClockColorPreset.IVORY,
+    val clockCustomLabel: String = "",
+    val clockUse24Hour: Boolean = true,
     val cameraIslandMode: CameraIslandMode = CameraIslandMode.AUTO,
     val sunriseAlarmEnabled: Boolean = false,
     val sunriseLeadMinutes: Int = 10
@@ -196,6 +233,9 @@ data class DockDiagnosticsState(
     val isLandscape: Boolean = false,
     val isPhysicalLandscape: Boolean = false,
     val isDeviceLocked: Boolean = false,
+    val isInteractive: Boolean = true,
+    val canDrawOverlays: Boolean = false,
+    val isBatteryOptIgnored: Boolean = false,
     val autoDockPendingSeconds: Int? = null,
     val lastChargerEvent: String = "Sin eventos aún"
 )

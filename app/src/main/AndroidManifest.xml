@@ -32,8 +32,9 @@
     <!-- GitHub OTA APK installation -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Optional audio visualizer for music-reactive LED mode -->
+    <!-- Audio visualizer for music-reactive LED mode -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- Optional exact alarm for sunrise LED ramp & battery optimization exclusion prompt -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />

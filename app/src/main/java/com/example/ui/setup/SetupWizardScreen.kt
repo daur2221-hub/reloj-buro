@@ -71,6 +71,9 @@ import com.example.model.BleProtocolVariant
 import com.example.model.BurnInMode
 import com.example.model.BuroSettings
 import com.example.model.CameraIslandMode
+import com.example.model.ClockColorPreset
+import com.example.model.ClockFontStyle
+import com.example.model.ClockFontWeightOption
 import com.example.model.ClockSizeOption
 import com.example.model.DockDiagnosticsState
 import com.example.model.LedColorCalibration
@@ -129,8 +132,9 @@ fun SetupWizardScreen(
     onOpenBatteryOptimizationSettings: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit,
     onSelectBurnInMode: (BurnInMode) -> Unit,
+    onSelectBurnInDelayMinutes: (Int) -> Unit = {},
     onTriggerBurnInTest: () -> Unit,
-    onUpdateClockCustomization: (Boolean, Boolean, Boolean, Boolean, ClockSizeOption) -> Unit,
+    onUpdateClockCustomization: (Boolean, Boolean, Boolean, Boolean, ClockSizeOption, ClockFontStyle, ClockFontWeightOption, ClockColorPreset, String, Boolean) -> Unit,
     onSelectCameraIslandMode: (CameraIslandMode) -> Unit,
     onSelectLightSpeed: (LightResponseSpeed) -> Unit,
     onSetCustomNightLuxThreshold: (Float?) -> Unit,
@@ -430,6 +434,7 @@ fun SetupWizardScreen(
                         onRequestLocationPermission = { locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
                         onTestWeatherLive = onTestWeatherLive,
                         onSelectBurnInMode = onSelectBurnInMode,
+                        onSelectBurnInDelayMinutes = onSelectBurnInDelayMinutes,
                         onTriggerBurnInTest = onTriggerBurnInTest,
                         onUpdateClockCustomization = onUpdateClockCustomization,
                         onSelectCameraIslandMode = onSelectCameraIslandMode,
@@ -519,7 +524,9 @@ fun SetupWizardScreen(
 
                         1 -> StepBurnInAndDuoInfo(
                             burnInMode = settings.burnInMode,
-                            onSelectBurnIn = onSelectBurnInMode
+                            burnInDelayMinutes = settings.burnInDelayMinutes,
+                            onSelectBurnIn = onSelectBurnInMode,
+                            onSelectBurnInDelayMinutes = onSelectBurnInDelayMinutes
                         )
 
                         2 -> StepLightSensorAndSleep(
@@ -544,6 +551,9 @@ fun SetupWizardScreen(
                                 onRefreshPermissions()
                                 musicCheckError = if (music.hasNotificationAccess) null
                                 else "Acceso a notificaciones sigue desactivado para Buró."
+                            },
+                            onRequestAudioPermission = {
+                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             },
                             onRequestLocationPermission = {
                                 locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -750,11 +760,13 @@ private fun StepDockActivation(
 @Composable
 private fun StepBurnInAndDuoInfo(
     burnInMode: BurnInMode,
-    onSelectBurnIn: (BurnInMode) -> Unit
+    burnInDelayMinutes: Int,
+    onSelectBurnIn: (BurnInMode) -> Unit,
+    onSelectBurnInDelayMinutes: (Int) -> Unit
 ) {
     SetupSectionCard(title = "2. Protección anti-quemadura AMOLED") {
         Text(
-            text = "Aplica un leve desplazamiento de píxeles cada minuto y malla muy tenue para proteger la pantalla AMOLED.",
+            text = "Aplica un leve desplazamiento de píxeles (1–2 px) cada minuto y patrón ajedrez muy tenue en todos los modos.",
             style = MaterialTheme.typography.bodyMedium,
             color = BuroMuted
         )
@@ -778,6 +790,40 @@ private fun StepBurnInAndDuoInfo(
                             color = if (selected) BuroAmber else BuroIvory,
                             fontWeight = FontWeight.Medium
                         )
+                    }
+                }
+            }
+        }
+
+        if (burnInMode != BurnInMode.OFF) {
+            Text(
+                text = "Activar tras inactividad",
+                style = MaterialTheme.typography.labelLarge,
+                color = BuroMuted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(3, 5, 10).forEach { mins ->
+                    val selected = mins == burnInDelayMinutes
+                    Surface(
+                        onClick = { onSelectBurnInDelayMinutes(mins) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                        border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("wizard_burn_in_delay_${mins}m")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "$mins min",
+                                color = if (selected) BuroAmber else BuroIvory,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
@@ -885,6 +931,7 @@ private fun StepMusicAndWeather(
     skipped: Boolean,
     onOpenNotifSettings: () -> Unit,
     onVerifyMusic: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
     onRequestLocationPermission: () -> Unit,
     onTestWeather: () -> Unit,
     onSkip: () -> Unit
@@ -901,6 +948,18 @@ private fun StepMusicAndWeather(
         if (musicError != null && !permissions.hasNotificationListenerAccess) {
             InlineErrorBox(message = musicError, onRetry = onVerifyMusic)
         }
+
+        PermissionActionRow(
+            label = "Audio del sistema / Beat LED (RECORD_AUDIO)",
+            granted = permissions.hasRecordAudio,
+            buttonText = "Conceder",
+            onAction = onRequestAudioPermission
+        )
+        Text(
+            text = "Necesario para que el efecto Música de la tira LED reaccione al ritmo real en vez de pulso simulado.",
+            style = MaterialTheme.typography.bodySmall,
+            color = BuroMuted
+        )
 
         PermissionActionRow(
             label = "Ubicación aproximada (Clima local)",

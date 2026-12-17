@@ -21,8 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -31,11 +34,14 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -54,11 +60,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.data.OtaStatus
 import com.example.data.RemoteVersionInfo
+import com.example.model.AmbientLightMode
 import com.example.model.BleConnectionState
 import com.example.model.BleDiscoveredDevice
 import com.example.model.BleGattCharInfo
@@ -67,6 +75,9 @@ import com.example.model.BleProtocolVariant
 import com.example.model.BurnInMode
 import com.example.model.BuroSettings
 import com.example.model.CameraIslandMode
+import com.example.model.ClockColorPreset
+import com.example.model.ClockFontStyle
+import com.example.model.ClockFontWeightOption
 import com.example.model.ClockSizeOption
 import com.example.model.DockDiagnosticsState
 import com.example.model.LedColorCalibration
@@ -79,6 +90,9 @@ import com.example.model.PermissionStatusSnapshot
 import com.example.model.SettingsTab
 import com.example.model.WeatherData
 import com.example.ui.components.BurnInMagnifiedPreview
+import com.example.ui.nightstand.resolveClockFontFamily
+import com.example.ui.nightstand.resolveClockFontWeight
+import com.example.ui.nightstand.resolveClockTextColor
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroCardBorder
 import com.example.ui.theme.BuroError
@@ -116,8 +130,9 @@ fun SettingsTabBody(
     onRequestLocationPermission: () -> Unit,
     onTestWeatherLive: () -> Unit,
     onSelectBurnInMode: (BurnInMode) -> Unit,
+    onSelectBurnInDelayMinutes: (Int) -> Unit = {},
     onTriggerBurnInTest: () -> Unit,
-    onUpdateClockCustomization: (Boolean, Boolean, Boolean, Boolean, ClockSizeOption) -> Unit,
+    onUpdateClockCustomization: (Boolean, Boolean, Boolean, Boolean, ClockSizeOption, ClockFontStyle, ClockFontWeightOption, ClockColorPreset, String, Boolean) -> Unit,
     onSelectCameraIslandMode: (CameraIslandMode) -> Unit,
     onSelectLightSpeed: (LightResponseSpeed) -> Unit,
     onSetCustomNightLuxThreshold: (Float?) -> Unit,
@@ -226,6 +241,36 @@ fun SettingsTabBody(
                     }
                 }
 
+                if (settings.burnInMode != BurnInMode.OFF) {
+                    Text(
+                        text = "Activar tras inactividad",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BuroMuted
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(3, 5, 10).forEach { mins ->
+                            val selected = mins == settings.burnInDelayMinutes
+                            Surface(
+                                onClick = { onSelectBurnInDelayMinutes(mins) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                                border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                                    .testTag("burn_in_delay_${mins}m")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("$mins min", color = if (selected) BuroAmber else BuroIvory)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 BurnInMagnifiedPreview(
                     minuteTick = 0L,
                     enabled = settings.burnInMode != BurnInMode.OFF,
@@ -251,76 +296,200 @@ fun SettingsTabBody(
                 }
             }
 
-            SetupSectionCard(title = "Reloj a pantalla completa") {
-                SettingToggleRow(
-                    label = "Mostrar fecha",
-                    checked = settings.clockShowDate,
-                    onCheckedChange = {
-                        onUpdateClockCustomization(
-                            it,
-                            settings.clockShowAlarm,
-                            settings.clockShowMiniWeather,
-                            settings.clockShowBattery,
-                            settings.clockSize
-                        )
+            // Full digital clock customization with live preview before applying
+            var draftShowDate by remember(settings.clockShowDate) { mutableStateOf(settings.clockShowDate) }
+            var draftShowAlarm by remember(settings.clockShowAlarm) { mutableStateOf(settings.clockShowAlarm) }
+            var draftShowMiniWeather by remember(settings.clockShowMiniWeather) { mutableStateOf(settings.clockShowMiniWeather) }
+            var draftShowBattery by remember(settings.clockShowBattery) { mutableStateOf(settings.clockShowBattery) }
+            var draftClockSize by remember(settings.clockSize) { mutableStateOf(settings.clockSize) }
+            var draftFontStyle by remember(settings.clockFontStyle) { mutableStateOf(settings.clockFontStyle) }
+            var draftFontWeight by remember(settings.clockFontWeight) { mutableStateOf(settings.clockFontWeight) }
+            var draftColorPreset by remember(settings.clockColorPreset) { mutableStateOf(settings.clockColorPreset) }
+            var draftCustomLabel by remember(settings.clockCustomLabel) { mutableStateOf(settings.clockCustomLabel) }
+            var draftUse24Hour by remember(settings.clockUse24Hour) { mutableStateOf(settings.clockUse24Hour) }
+
+            val hasPendingClockChanges = draftShowDate != settings.clockShowDate ||
+                draftShowAlarm != settings.clockShowAlarm ||
+                draftShowMiniWeather != settings.clockShowMiniWeather ||
+                draftShowBattery != settings.clockShowBattery ||
+                draftClockSize != settings.clockSize ||
+                draftFontStyle != settings.clockFontStyle ||
+                draftFontWeight != settings.clockFontWeight ||
+                draftColorPreset != settings.clockColorPreset ||
+                draftCustomLabel.trim() != settings.clockCustomLabel ||
+                draftUse24Hour != settings.clockUse24Hour
+
+            SetupSectionCard(title = "Reloj digital personalizable") {
+                // Live preview card
+                val previewTextColor = resolveClockTextColor(draftColorPreset, AmbientLightMode.NORMAL)
+                val previewFontFamily = resolveClockFontFamily(draftFontStyle)
+                val previewFontWeight = resolveClockFontWeight(draftFontWeight)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF05070C))
+                        .border(1.dp, BuroCardBorder, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                        .testTag("clock_customization_live_preview")
+                ) {
+                    if (draftShowBattery) {
+                        Row(
+                            modifier = Modifier.align(Alignment.TopEnd),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BatteryChargingFull,
+                                contentDescription = null,
+                                tint = BuroSuccess,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text("94%", fontSize = 11.sp, color = BuroMuted)
+                        }
                     }
-                )
-                SettingToggleRow(
-                    label = "Mostrar próxima alarma",
-                    checked = settings.clockShowAlarm,
-                    onCheckedChange = {
-                        onUpdateClockCustomization(
-                            settings.clockShowDate,
-                            it,
-                            settings.clockShowMiniWeather,
-                            settings.clockShowBattery,
-                            settings.clockSize
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "VISTA PREVIA EN VIVO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BuroMuted
                         )
-                    }
-                )
-                SettingToggleRow(
-                    label = "Mostrar clima mini",
-                    checked = settings.clockShowMiniWeather,
-                    onCheckedChange = {
-                        onUpdateClockCustomization(
-                            settings.clockShowDate,
-                            settings.clockShowAlarm,
-                            it,
-                            settings.clockShowBattery,
-                            settings.clockSize
+                        if (draftCustomLabel.isNotBlank()) {
+                            Text(
+                                text = draftCustomLabel.trim().uppercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = previewTextColor.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = if (draftUse24Hour) "22:48" else "10:48",
+                            fontFamily = previewFontFamily,
+                            fontWeight = previewFontWeight,
+                            fontSize = (42f * draftClockSize.scaleFactor).sp,
+                            color = previewTextColor,
+                            maxLines = 1
                         )
+                        if (draftShowDate) {
+                            Text(
+                                text = "jueves, 17 de diciembre",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = BuroMuted
+                            )
+                        }
+                        if (draftShowAlarm || draftShowMiniWeather) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (draftShowAlarm) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Alarm, contentDescription = null, tint = BuroAmber, modifier = Modifier.size(13.dp))
+                                        Text("07:00", fontSize = 12.sp, color = BuroIvory)
+                                    }
+                                }
+                                if (draftShowMiniWeather) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = BuroAmber, modifier = Modifier.size(13.dp))
+                                        Text("21°", fontSize = 12.sp, color = BuroIvory)
+                                    }
+                                }
+                            }
+                        }
                     }
+                }
+
+                OutlinedTextField(
+                    value = draftCustomLabel,
+                    onValueChange = { next ->
+                        if (next.length <= 28) draftCustomLabel = next
+                    },
+                    label = { Text("Texto superior del reloj (opcional)") },
+                    placeholder = { Text("Ej. Buenas noches, Habitación…") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = BuroIvory,
+                        unfocusedTextColor = BuroIvory,
+                        focusedBorderColor = BuroAmber,
+                        unfocusedBorderColor = BuroCardBorder,
+                        focusedLabelColor = BuroAmber,
+                        unfocusedLabelColor = BuroMuted,
+                        cursorColor = BuroAmber
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clock_custom_label_input")
                 )
-                SettingToggleRow(
-                    label = "Mostrar batería en esquina",
-                    checked = settings.clockShowBattery,
-                    onCheckedChange = {
-                        onUpdateClockCustomization(
-                            settings.clockShowDate,
-                            settings.clockShowAlarm,
-                            settings.clockShowMiniWeather,
-                            it,
-                            settings.clockSize
-                        )
+
+                Text("Formato de hora", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(true to "24 horas", false to "12 horas").forEach { (is24h, label) ->
+                        val selected = draftUse24Hour == is24h
+                        Surface(
+                            onClick = { draftUse24Hour = is24h },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                            border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(label, color = if (selected) BuroAmber else BuroIvory)
+                            }
+                        }
                     }
-                )
+                }
+
+                Text("Estilo de fuente", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ClockFontStyle.entries.forEach { fontStyle ->
+                        val selected = fontStyle == draftFontStyle
+                        Surface(
+                            onClick = { draftFontStyle = fontStyle },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                            border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
+                            modifier = Modifier.height(44.dp)
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = fontStyle.label,
+                                    fontFamily = resolveClockFontFamily(fontStyle),
+                                    color = if (selected) BuroAmber else BuroIvory
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Text("Tamaño de la hora", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ClockSizeOption.entries.forEach { sizeOption ->
-                        val selected = sizeOption == settings.clockSize
+                        val selected = sizeOption == draftClockSize
                         Surface(
-                            onClick = {
-                                onUpdateClockCustomization(
-                                    settings.clockShowDate,
-                                    settings.clockShowAlarm,
-                                    settings.clockShowMiniWeather,
-                                    settings.clockShowBattery,
-                                    sizeOption
-                                )
-                            },
+                            onClick = { draftClockSize = sizeOption },
                             shape = RoundedCornerShape(12.dp),
                             color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
                             border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
@@ -331,6 +500,123 @@ fun SettingsTabBody(
                             }
                         }
                     }
+                }
+
+                Text("Peso del trazo", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ClockFontWeightOption.entries.forEach { weightOption ->
+                        val selected = weightOption == draftFontWeight
+                        Surface(
+                            onClick = { draftFontWeight = weightOption },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) BuroAmber.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                            border = BorderStroke(1.dp, if (selected) BuroAmber else BuroCardBorder),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = weightOption.label,
+                                    fontWeight = resolveClockFontWeight(weightOption),
+                                    color = if (selected) BuroAmber else BuroIvory
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text("Color de los números", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ClockColorPreset.entries.forEach { preset ->
+                        val selected = preset == draftColorPreset
+                        Surface(
+                            onClick = { draftColorPreset = preset },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) Color(preset.argb).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                            border = BorderStroke(1.dp, if (selected) Color(preset.argb) else BuroCardBorder),
+                            modifier = Modifier.height(44.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(preset.argb))
+                                )
+                                Text(
+                                    text = preset.label,
+                                    color = if (selected) Color(preset.argb) else BuroIvory,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text("Elementos visibles", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
+                SettingToggleRow(
+                    label = "Mostrar fecha",
+                    checked = draftShowDate,
+                    onCheckedChange = { draftShowDate = it }
+                )
+                SettingToggleRow(
+                    label = "Mostrar próxima alarma",
+                    checked = draftShowAlarm,
+                    onCheckedChange = { draftShowAlarm = it }
+                )
+                SettingToggleRow(
+                    label = "Mostrar clima mini",
+                    checked = draftShowMiniWeather,
+                    onCheckedChange = { draftShowMiniWeather = it }
+                )
+                SettingToggleRow(
+                    label = "Mostrar batería en esquina",
+                    checked = draftShowBattery,
+                    onCheckedChange = { draftShowBattery = it }
+                )
+
+                Button(
+                    onClick = {
+                        onUpdateClockCustomization(
+                            draftShowDate,
+                            draftShowAlarm,
+                            draftShowMiniWeather,
+                            draftShowBattery,
+                            draftClockSize,
+                            draftFontStyle,
+                            draftFontWeight,
+                            draftColorPreset,
+                            draftCustomLabel.trim(),
+                            draftUse24Hour
+                        )
+                    },
+                    enabled = hasPendingClockChanges,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BuroAmber,
+                        contentColor = BuroObsidian,
+                        disabledContainerColor = Color.White.copy(alpha = 0.08f),
+                        disabledContentColor = BuroMuted
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("apply_clock_customization_button")
+                ) {
+                    Text(
+                        text = if (hasPendingClockChanges) "Aplicar diseño del reloj" else "Diseño aplicado",
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
 
@@ -510,7 +796,7 @@ fun SettingsTabBody(
                     color = BuroMuted
                 )
 
-                Text("Paleta al beat", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
+                Text("Paleta de color", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -533,7 +819,7 @@ fun SettingsTabBody(
                     }
                 }
 
-                Text("Estilo", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
+                Text("Estilo del ritmo", style = MaterialTheme.typography.labelLarge, color = BuroMuted)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -557,7 +843,7 @@ fun SettingsTabBody(
                 }
 
                 CalibrationSliderRow(
-                    label = "Sensibilidad al beat",
+                    label = "Sensibilidad al golpe",
                     valueText = "${"%.1f".format(settings.musicLightSensitivity)}x",
                     value = settings.musicLightSensitivity,
                     valueRange = 0.5f..1.6f,
@@ -794,15 +1080,17 @@ fun SettingsTabBody(
                 DiagnosticStatusLine("Cargador conectado", if (dockDiagnostics.isCharging) "Sí" else "No", dockDiagnostics.isCharging)
                 DiagnosticStatusLine("Orientación sistema", if (dockDiagnostics.isLandscape) "Horizontal" else "Vertical", dockDiagnostics.isLandscape)
                 DiagnosticStatusLine("Sensor físico", if (dockDiagnostics.isPhysicalLandscape) "Horizontal" else "Vertical", dockDiagnostics.isPhysicalLandscape)
-                DiagnosticStatusLine("Pantalla", if (dockDiagnostics.isDeviceLocked) "Bloqueada" else "Desbloqueada", true)
+                DiagnosticStatusLine("Bloqueo de pantalla", if (dockDiagnostics.isDeviceLocked) "Bloqueada" else "Desbloqueada", true)
+                DiagnosticStatusLine("Estado de pantalla", if (dockDiagnostics.isInteractive) "Encendida" else "Apagada", true)
                 DiagnosticStatusLine(
                     "Auto-apertura",
                     dockDiagnostics.autoDockPendingSeconds?.let { "En ${it}s…" }
                         ?: if (dockDiagnostics.isCharging && (dockDiagnostics.isLandscape || dockDiagnostics.isPhysicalLandscape)) "Activa" else "En espera",
                     dockDiagnostics.autoDockPendingSeconds != null || (dockDiagnostics.isCharging && (dockDiagnostics.isLandscape || dockDiagnostics.isPhysicalLandscape))
                 )
-                DiagnosticStatusLine("Permiso overlay", if (permissions.hasOverlayPermission) "Concedido" else "Falta", permissions.hasOverlayPermission)
-                DiagnosticStatusLine("Sin ahorro de batería", if (permissions.isIgnoringBatteryOptimizations) "Sí" else "Falta", permissions.isIgnoringBatteryOptimizations)
+                DiagnosticStatusLine("Permiso overlay", if (dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission) "Concedido" else "Falta", dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission)
+                DiagnosticStatusLine("Protector DreamService", if (permissions.isDreamServiceEnabled) "Activo" else "No elegido", permissions.isDreamServiceEnabled)
+                DiagnosticStatusLine("Sin ahorro de batería", if (dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations) "Sí" else "Falta", dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations)
                 Text(
                     text = "Último evento: ${dockDiagnostics.lastChargerEvent}",
                     style = MaterialTheme.typography.bodyMedium,

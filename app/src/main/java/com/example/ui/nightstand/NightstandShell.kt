@@ -37,6 +37,7 @@ import com.example.model.BatteryStatus
 import com.example.model.BleConnectionState
 import com.example.model.BleDiscoveredDevice
 import com.example.model.BuroSettings
+import com.example.model.CinemaTone
 import com.example.model.DuoCardType
 import com.example.model.GeneralTimerState
 import com.example.model.LedEffectSpeed
@@ -68,6 +69,7 @@ fun NightstandShell(
     settings: BuroSettings,
     ambientMode: AmbientLightMode,
     isTemporarilyBright: Boolean,
+    isAntiBurnInEngaged: Boolean = false,
     burnInTestVisible: Boolean,
     activeDuoCard: DuoCardType,
     weather: WeatherData,
@@ -115,6 +117,7 @@ fun NightstandShell(
     onStartLedEffect: (LedEffectType) -> Unit,
     onStopLedEffect: () -> Unit,
     onSelectLedEffectSpeed: (LedEffectSpeed) -> Unit,
+    onUpdateCinemaConfig: (CinemaTone, Float) -> Unit = { _, _ -> },
     onUpdateMusicLightConfig: (MusicLightPalette, MusicLightStyle, Float) -> Unit,
     onSelectSleepTimer: (Int?) -> Unit,
     onSetGeneralTimerMinutes: (Int) -> Unit,
@@ -130,7 +133,11 @@ fun NightstandShell(
     val pages = NightstandPage.entries
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pages.size })
     val scope = rememberCoroutineScope()
-    val burnInOffset = calculateBurnInOffset(minuteTick, settings.burnInMode)
+    val burnInOffset = calculateBurnInOffset(
+        minuteTick = minuteTick,
+        mode = settings.burnInMode,
+        isEngaged = isAntiBurnInEngaged || burnInTestVisible
+    )
 
     val onLightsPage = pagerState.currentPage == NightstandPage.LIGHTS.ordinal
     val suppressRedTint = isTemporarilyBright || onLightsPage
@@ -185,6 +192,12 @@ fun NightstandShell(
                     NightstandPage.DUO -> DuoScreen(
                         formattedTime = formattedTime,
                         formattedDate = formattedDate,
+                        clockSize = settings.clockSize,
+                        clockFontStyle = settings.clockFontStyle,
+                        clockFontWeight = settings.clockFontWeight,
+                        clockColorPreset = settings.clockColorPreset,
+                        clockCustomLabel = settings.clockCustomLabel,
+                        clockShowDate = settings.clockShowDate,
                         activeCard = activeDuoCard,
                         ambientMode = effectiveUiAmbient,
                         weather = weather,
@@ -243,6 +256,10 @@ fun NightstandShell(
                         showMiniWeather = settings.clockShowMiniWeather,
                         showBattery = settings.clockShowBattery,
                         clockSize = settings.clockSize,
+                        clockFontStyle = settings.clockFontStyle,
+                        clockFontWeight = settings.clockFontWeight,
+                        clockColorPreset = settings.clockColorPreset,
+                        clockCustomLabel = settings.clockCustomLabel,
                         cameraIslandMode = settings.cameraIslandMode,
                         nextAlarm = nextAlarm,
                         weather = weather,
@@ -264,6 +281,8 @@ fun NightstandShell(
                         ledTimerRemainingSec = ledTimerRemainingSec,
                         activeEffect = activeLedEffect,
                         effectSpeed = ledEffectSpeed,
+                        cinemaTone = settings.cinemaTone,
+                        cinemaBrightness = settings.cinemaBrightness,
                         connectionState = bleConnectionState,
                         connectedName = bleConnectedName,
                         discoveredDevices = bleDiscoveredDevices,
@@ -286,6 +305,7 @@ fun NightstandShell(
                         onStartEffect = onStartLedEffect,
                         onStopEffect = onStopLedEffect,
                         onSelectEffectSpeed = onSelectLedEffectSpeed,
+                        onUpdateCinemaConfig = onUpdateCinemaConfig,
                         onUpdateMusicLightConfig = onUpdateMusicLightConfig
                     )
                 }
@@ -374,6 +394,7 @@ fun NightstandShell(
         AntiBurnInOverlay(
             minuteTick = minuteTick,
             mode = settings.burnInMode,
+            isEngaged = isAntiBurnInEngaged,
             testHighVisibility = burnInTestVisible
         )
 

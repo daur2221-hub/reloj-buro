@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -92,10 +93,21 @@ fun MusicScreen(
         (music.positionMs.toFloat() / music.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
+    val lyricsBackdrop = if (ambientMode == AmbientLightMode.NIGHT) {
+        Color(0xEA0C0202)
+    } else {
+        Color(0xDC080C14)
+    }
+    val lyricsBorder = if (ambientMode == AmbientLightMode.NIGHT) {
+        BuroNightRed.copy(alpha = 0.28f)
+    } else {
+        Color.White.copy(alpha = 0.14f)
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 52.dp, end = 32.dp, top = 18.dp, bottom = 22.dp)
+            .padding(start = 52.dp, end = 32.dp, top = 26.dp, bottom = 22.dp)
     ) {
         val isWide = maxWidth >= 500.dp
 
@@ -118,8 +130,8 @@ fun MusicScreen(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(0.88f),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                        .fillMaxHeight(0.92f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
@@ -155,10 +167,10 @@ fun MusicScreen(
                         Surface(
                             onClick = onToggleLyricsView,
                             shape = RoundedCornerShape(14.dp),
-                            color = if (showLyricsView) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                            color = if (showLyricsView) accent.copy(alpha = 0.22f) else lyricsBackdrop,
                             border = BorderStroke(
                                 1.dp,
-                                if (showLyricsView) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f)
+                                if (showLyricsView) accent.copy(alpha = 0.65f) else lyricsBorder
                             ),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
@@ -185,15 +197,15 @@ fun MusicScreen(
                         }
                     }
 
-                    // Balanced central panel: full-width Instagram-style lyrics or centered EQ
+                    // Balanced central panel with high-contrast dark scrim so daytime sky never washes out lyrics
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .padding(vertical = 8.dp)
+                            .heightIn(min = 96.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color.White.copy(alpha = 0.04f))
-                            .border(1.dp, BuroCardBorder, RoundedCornerShape(18.dp))
+                            .background(lyricsBackdrop)
+                            .border(1.dp, lyricsBorder, RoundedCornerShape(18.dp))
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -361,7 +373,8 @@ fun MusicScreen(
                         .fillMaxWidth()
                         .height(104.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.04f))
+                        .background(lyricsBackdrop)
+                        .border(1.dp, lyricsBorder, RoundedCornerShape(16.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {

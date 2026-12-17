@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.AmbientLightMode
 import com.example.model.BatteryStatus
 import com.example.model.CameraIslandMode
@@ -64,7 +65,10 @@ fun CameraIslandOverlay(
     batteryStatus: BatteryStatus,
     modifier: Modifier = Modifier
 ) {
-    if (mode == CameraIslandMode.OFF || ambientMode == AmbientLightMode.SLEEP) return
+    if (mode == CameraIslandMode.OFF ||
+        ambientMode == AmbientLightMode.SLEEP ||
+        currentPage == NightstandPage.LIGHTS
+    ) return
 
     val canShowTimer = (generalTimer.isRunning || generalTimer.isPaused || generalTimer.isFinished) &&
         !(currentPage == NightstandPage.DUO && activeDuoCard == DuoCardType.GENERAL_TIMER)
@@ -107,7 +111,7 @@ fun CameraIslandOverlay(
             )
             canShowMusic -> IslandStatus(
                 icon = Icons.Rounded.MusicNote,
-                label = "♪",
+                label = "Música",
                 tint = musicAccent
             )
             canShowBattery -> IslandStatus(
@@ -127,11 +131,11 @@ fun CameraIslandOverlay(
     ) {
         if (activeStatus != null) {
             val pillBg = if (ambientMode == AmbientLightMode.NIGHT) {
-                Color(0xE6140202)
+                Color(0xEB140202)
             } else {
-                Color(0xE6080B12)
+                Color(0xEB080B12)
             }
-            val borderTint = activeStatus.tint.copy(alpha = 0.55f)
+            val borderTint = activeStatus.tint.copy(alpha = 0.62f)
             val textTint = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroIvory
 
             Box(modifier = Modifier.fillMaxSize()) {
@@ -142,20 +146,24 @@ fun CameraIslandOverlay(
                         .clip(RoundedCornerShape(50))
                         .background(pillBg)
                         .border(1.2.dp, borderTint, RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                        .padding(horizontal = 16.dp, vertical = 7.dp)
                         .testTag("camera_island_pill"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Icon(
                         imageVector = activeStatus.icon,
                         contentDescription = null,
                         tint = activeStatus.tint,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                     Text(
                         text = activeStatus.label,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 14.sp,
+                            lineHeight = 16.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
                         fontWeight = FontWeight.SemiBold,
                         color = textTint
                     )

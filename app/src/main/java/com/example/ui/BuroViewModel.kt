@@ -38,6 +38,10 @@ import com.example.model.BleProtocolVariant
 import com.example.model.BurnInMode
 import com.example.model.BuroSettings
 import com.example.model.CameraIslandMode
+import com.example.model.CinemaTone
+import com.example.model.ClockColorPreset
+import com.example.model.ClockFontStyle
+import com.example.model.ClockFontWeightOption
 import com.example.model.ClockSizeOption
 import com.example.model.DockDiagnosticsState
 import com.example.model.DuoCardType
@@ -74,8 +78,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.random.Random
 
 class BuroViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -170,6 +172,9 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private val _burnInTestVisible = MutableStateFlow(false)
     val burnInTestVisible: StateFlow<Boolean> = _burnInTestVisible.asStateFlow()
 
+    private val _isAntiBurnInEngaged = MutableStateFlow(false)
+    val isAntiBurnInEngaged: StateFlow<Boolean> = _isAntiBurnInEngaged.asStateFlow()
+
     private var ledTimerJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var generalTimerJob: Job? = null
@@ -177,11 +182,13 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private var sunriseRampJob: Job? = null
     private var lyricsFetchJob: Job? = null
     private var burnInTestJob: Job? = null
+    private var burnInInactivityJob: Job? = null
     private var hasInitializedDuoCard = false
     private var userManuallyDisconnectedBle = false
     private var lastAutoReconnectAttemptMs = 0L
     private var hasCheckedOtaThisConfigOpen = false
     private var hasCheckedOtaInSession = false
+    private var lastBurnInConfigPair: Pair<BurnInMode, Int>? = null
 
     val ambientMode: StateFlow<AmbientLightMode> = ambientLightController.ambientMode
     val isTemporarilyBright: StateFlow<Boolean> = ambientLightController.isTemporarilyBrightForInteraction
@@ -246,6 +253,12 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                 if (!hasInitializedDuoCard) {
                     _activeDuoCard.value = s.defaultDuoCard
                     hasInitializedDuoCard = true
+                }
+                _formattedTime.value = formatCurrentTime(s.clockUse24Hour)
+                val burnInConfig = s.burnInMode to s.burnInDelayMinutes
+                if (burnInConfig != lastBurnInConfigPair) {
+                    lastBurnInConfigPair = burnInConfig
+                    scheduleAntiBurnInEngagement(resetIfEngaged = true, logPauseIfEngaged = false)
                 }
                 if (s.isSetupCompleted && s.autoDockEnabled && !s.skippedAutoDock) {
                     DockMonitorService.start(appContext)
@@ -317,6 +330,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         refreshAlarm()
         refreshWeather(requireLive = false)
         attemptAutoReconnectBleIfNeeded(forceImmediate = true)
+        scheduleAntiBurnInEngagement(resetIfEngaged = false, logPauseIfEngaged = false)
     }
 
     fun onResumed() {
@@ -330,6 +344,8 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onForegroundStopped() {
         ambientLightController.stop()
+        burnInInactivityJob?.cancel()
+        _isAntiBurnInEngaged.value = false
     }
 
     override fun onCleared() {
@@ -396,6 +412,13 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
             hasExactAlarmPermission = exactAlarm,
             isIgnoringBatteryOptimizations = ignoringBattery
         )
+
+        if (_activeLedEffect.value == LedEffectType.MUSIC_SYNC &&
+            recordAudio &&
+            !musicLightReactor.isRealAudioActive.value
+        ) {
+            musicLightReactor.start()
+        }
     }
 
     private fun isDreamServiceSelectedForBuro(): Boolean {
@@ -409,6 +432,45 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun registerUserInteraction() {
         ambientLightController.registerUserInteraction()
+        scheduleAntiBurnInEngagement(resetIfEngaged = true, logPauseIfEngaged = true)
+    }
+
+    private fun scheduleAntiBurnInEngagement(
+        resetIfEngaged: Boolean,
+        logPauseIfEngaged: Boolean
+    ) {
+        val s = settings.value
+        if (s.burnInMode == BurnInMode.OFF) {
+            burnInInactivityJob?.cancel()
+            if (_isAntiBurnInEngaged.value) {
+                _isAntiBurnInEngaged.value = false
+                AppDiagnosticLogger.logInfo("Anti-quemadura", "Protección apagada por configuración.")
+            }
+            return
+        }
+
+        if (resetIfEngaged && _isAntiBurnInEngaged.value) {
+            _isAntiBurnInEngaged.value = false
+            if (logPauseIfEngaged) {
+                AppDiagnosticLogger.logInfo(
+                    "Anti-quemadura",
+                    "Pausado por toque en pantalla; se reactivará tras ${s.burnInDelayMinutes} min sin interacción."
+                )
+            }
+        }
+
+        burnInInactivityJob?.cancel()
+        val delayMinutes = s.burnInDelayMinutes.let { if (it in listOf(3, 5, 10)) it else 5 }
+        burnInInactivityJob = viewModelScope.launch {
+            delay(delayMinutes * 60_000L)
+            if (settings.value.burnInMode != BurnInMode.OFF && !_isSettingsOpen.value && settings.value.isSetupCompleted) {
+                _isAntiBurnInEngaged.value = true
+                AppDiagnosticLogger.logInfo(
+                    "Anti-quemadura",
+                    "Patrón ajedrez + desplazamiento activo tras $delayMinutes min sin interacción (${ambientMode.value.name})."
+                )
+            }
+        }
     }
 
     fun wakeFromSleep(): Boolean = ambientLightController.wakeFromSleep()
@@ -500,9 +562,14 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepo.setBurnInMode(mode) }
     }
 
+    fun setBurnInDelayMinutes(minutes: Int) {
+        viewModelScope.launch { settingsRepo.setBurnInDelayMinutes(minutes) }
+    }
+
     fun triggerVisibleBurnInTest() {
         burnInTestJob?.cancel()
         _burnInTestVisible.value = true
+        AppDiagnosticLogger.logInfo("Anti-quemadura", "Prueba visual de patrón iniciada (5s).")
         burnInTestJob = viewModelScope.launch {
             delay(5_000L)
             _burnInTestVisible.value = false
@@ -530,7 +597,12 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         showAlarm: Boolean,
         showMiniWeather: Boolean,
         showBattery: Boolean,
-        clockSize: ClockSizeOption
+        clockSize: ClockSizeOption,
+        fontStyle: ClockFontStyle,
+        fontWeight: ClockFontWeightOption,
+        colorPreset: ClockColorPreset,
+        customLabel: String,
+        use24Hour: Boolean
     ) {
         viewModelScope.launch {
             settingsRepo.setClockCustomization(
@@ -538,8 +610,14 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                 showAlarm = showAlarm,
                 showMiniWeather = showMiniWeather,
                 showBattery = showBattery,
-                clockSize = clockSize
+                clockSize = clockSize,
+                fontStyle = fontStyle,
+                fontWeight = fontWeight,
+                colorPreset = colorPreset,
+                customLabel = customLabel,
+                use24Hour = use24Hour
             )
+            _formattedTime.value = formatCurrentTime(use24Hour)
         }
     }
 
@@ -953,6 +1031,24 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         _ledEffectSpeed.value = speed
     }
 
+    fun setCinemaConfig(tone: CinemaTone, brightness: Float) {
+        val clamped = brightness.coerceIn(0.10f, 0.20f)
+        viewModelScope.launch {
+            settingsRepo.setCinemaConfig(tone, clamped)
+        }
+        if (_activeLedEffect.value == LedEffectType.CINEMA) {
+            if (!bleController.isLedPowerOn.value) {
+                bleController.sendPower(true)
+            }
+            bleController.sendColor(
+                colorArgb = tone.colorArgb,
+                brightness = clamped,
+                calibration = settings.value.ledCalibration,
+                isContinuousUpdate = true
+            )
+        }
+    }
+
     fun setMusicLightConfig(
         palette: MusicLightPalette,
         style: MusicLightStyle,
@@ -975,6 +1071,19 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         if (!bleController.isLedPowerOn.value) {
             bleController.sendPower(true)
         }
+
+        if (effect == LedEffectType.CINEMA) {
+            bleController.setHighConnectionPriority(false)
+            val s = settings.value
+            bleController.sendColor(
+                colorArgb = s.cinemaTone.colorArgb,
+                brightness = s.cinemaBrightness.coerceIn(0.10f, 0.20f),
+                calibration = s.ledCalibration,
+                isContinuousUpdate = false
+            )
+            return
+        }
+
         bleController.setHighConnectionPriority(true)
         if (effect == LedEffectType.MUSIC_SYNC) {
             musicLightReactor.start()
@@ -983,6 +1092,10 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         ledEffectJob = viewModelScope.launch {
             var phase = 0.0
             var sunsetProgress = 0.0
+            var sunriseProgress = 0.0
+            var cycleDirectionDown = true
+            var cycleProgress = 0.0
+            var cycleHoldTicks = 0
             var cachedArtRef: android.graphics.Bitmap? = null
             var cachedArtPalette: List<Int> = emptyList()
 
@@ -1032,36 +1145,79 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                         phase += 0.007 * mult
                     }
 
-                    LedEffectType.CANDLE -> {
-                        val warmPulse = 0.65f + 0.25f * sin(phase * 14.0).toFloat() + Random.nextFloat() * 0.14f
-                        val candleColor = lerpArgb(0xFFFF6D1A.toInt(), 0xFFFFB74D.toInt(), (0.5 + 0.5 * sin(phase * 9.0)).toFloat())
-                        bleController.sendColor(
-                            colorArgb = candleColor,
-                            brightness = (masterBri * warmPulse).coerceIn(0.15f, 1f),
-                            calibration = cal,
-                            isContinuousUpdate = true
-                        )
-                        phase += 0.024 * mult
-                    }
-
                     LedEffectType.SUNSET -> {
+                        // Very slow gradual sunset (~120s at Media speed)
                         val progress = sunsetProgress.toFloat().coerceIn(0f, 1f)
                         val sunsetColor = if (progress < 0.5f) {
                             lerpArgb(0xFFFF9838.toInt(), 0xFFE65127.toInt(), progress * 2f)
                         } else {
                             lerpArgb(0xFFE65127.toInt(), 0xFFB71C1C.toInt(), (progress - 0.5f) * 2f)
                         }
-                        val fadeBri = (masterBri * (1f - progress * 0.92f)).coerceAtLeast(0.04f)
+                        val fadeBri = (masterBri * (1f - progress * 0.94f)).coerceAtLeast(0.04f)
                         bleController.sendColor(
                             colorArgb = sunsetColor,
                             brightness = fadeBri,
                             calibration = cal,
                             isContinuousUpdate = true
                         )
-                        sunsetProgress += 0.0083 * mult
+                        sunsetProgress += 0.00032 * mult
                         if (sunsetProgress >= 1.0) {
                             finishSunsetPowerOff()
                             break
+                        }
+                    }
+
+                    LedEffectType.SUNRISE -> {
+                        // Very slow gradual sunrise (~120s at Media speed)
+                        val p = sunriseProgress.toFloat().coerceIn(0f, 1f)
+                        val sunriseColor = if (p < 0.5f) {
+                            lerpArgb(0xFFB71C1C.toInt(), 0xFFFF9838.toInt(), p * 2f)
+                        } else {
+                            lerpArgb(0xFFFF9838.toInt(), 0xFFFFE6C2.toInt(), (p - 0.5f) * 2f)
+                        }
+                        val riseBri = (0.05f + (masterBri - 0.05f) * p).coerceIn(0.05f, 1f)
+                        bleController.sendColor(
+                            colorArgb = sunriseColor,
+                            brightness = riseBri,
+                            calibration = cal,
+                            isContinuousUpdate = true
+                        )
+                        sunriseProgress += 0.00032 * mult
+                        if (sunriseProgress >= 1.0) {
+                            bleController.setHighConnectionPriority(false)
+                            _activeLedEffect.value = LedEffectType.NONE
+                            break
+                        }
+                    }
+
+                    LedEffectType.SUNSET_SUNRISE_CYCLE -> {
+                        // Continuous slow sunset -> dim pause -> slow sunrise -> sunlit pause loop
+                        if (cycleHoldTicks > 0) {
+                            cycleHoldTicks--
+                        } else {
+                            val sunProgress = if (cycleDirectionDown) {
+                                1f - cycleProgress.toFloat().coerceIn(0f, 1f)
+                            } else {
+                                cycleProgress.toFloat().coerceIn(0f, 1f)
+                            }
+                            val cycleColor = if (sunProgress < 0.5f) {
+                                lerpArgb(0xFFB71C1C.toInt(), 0xFFFF9838.toInt(), sunProgress * 2f)
+                            } else {
+                                lerpArgb(0xFFFF9838.toInt(), 0xFFFFE6C2.toInt(), (sunProgress - 0.5f) * 2f)
+                            }
+                            val cycleBri = (0.05f + (masterBri - 0.05f) * sunProgress).coerceIn(0.05f, 1f)
+                            bleController.sendColor(
+                                colorArgb = cycleColor,
+                                brightness = cycleBri,
+                                calibration = cal,
+                                isContinuousUpdate = true
+                            )
+                            cycleProgress += 0.00032 * mult
+                            if (cycleProgress >= 1.0) {
+                                cycleProgress = 0.0
+                                cycleDirectionDown = !cycleDirectionDown
+                                cycleHoldTicks = 45
+                            }
                         }
                     }
 
@@ -1102,6 +1258,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
 
+                    LedEffectType.CINEMA,
                     LedEffectType.NONE -> break
                 }
 
@@ -1286,12 +1443,20 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         _formattedTime.value = formatCurrentTime()
         _formattedDate.value = formatCurrentDate()
         _minuteOfDay.value = currentMinuteOfDay()
-        _minuteTick.value = _minuteTick.value + 1L
+        val nextTick = _minuteTick.value + 1L
+        _minuteTick.value = nextTick
+        if (_isAntiBurnInEngaged.value && settings.value.burnInMode != BurnInMode.OFF && nextTick % 10L == 0L) {
+            AppDiagnosticLogger.logInfo(
+                "Anti-quemadura",
+                "Turno de desplazamiento activo (#$nextTick, modo ${ambientMode.value.name})."
+            )
+        }
         refreshAlarm()
     }
 
-    private fun formatCurrentTime(): String {
-        return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    private fun formatCurrentTime(use24Hour: Boolean = settings.value.clockUse24Hour): String {
+        val pattern = if (use24Hour) "HH:mm" else "h:mm"
+        return SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
     }
 
     private fun formatCurrentDate(): String {
