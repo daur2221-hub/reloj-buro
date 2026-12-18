@@ -41,7 +41,7 @@ private val Context.buroDataStore: DataStore<Preferences> by preferencesDataStor
 class SettingsRepository(private val context: Context) {
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 5
+        const val CURRENT_SCHEMA_VERSION = 6
     }
 
     private object Keys {
@@ -183,7 +183,7 @@ class SettingsRepository(private val context: Context) {
                 cameraIslandMode = prefs[Keys.CAMERA_ISLAND_MODE]?.let { name ->
                     CameraIslandMode.entries.firstOrNull { it.name == name }
                 } ?: CameraIslandMode.AUTO,
-                sunriseAlarmEnabled = prefs[Keys.SUNRISE_ALARM_ENABLED] ?: false,
+                sunriseAlarmEnabled = prefs[Keys.SUNRISE_ALARM_ENABLED] ?: true,
                 sunriseLeadMinutes = (prefs[Keys.SUNRISE_LEAD_MINUTES] ?: 10).coerceIn(0, 20)
             )
         }

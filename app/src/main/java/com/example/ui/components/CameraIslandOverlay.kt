@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AmbientLightMode
@@ -34,6 +36,7 @@ import com.example.model.BatteryStatus
 import com.example.model.CameraIslandMode
 import com.example.model.DuoCardType
 import com.example.model.GeneralTimerState
+import com.example.model.MusicTrackState
 import com.example.model.NightstandPage
 import com.example.ui.nightstand.formatRemainingMmSs
 import com.example.ui.theme.BuroAmber
@@ -47,10 +50,19 @@ private data class IslandStatus(
     val tint: Color
 )
 
+fun formatMusicIslandLabel(music: MusicTrackState): String? {
+    if (music.isSampleData || !music.isPlaying) return null
+    val title = music.title.trim()
+    if (title.isBlank()) return null
+    val artist = music.artist.trim()
+    val raw = if (artist.isNotBlank()) "$title · $artist" else title
+    return if (raw.length > 26) raw.take(25).trimEnd() + "…" else raw
+}
+
 /**
  * Píldora superior centrada y discreta.
- * Muestra un solo estado a la vez (Temporizador > Música > Batería al cargar)
- * y evita duplicar información ya visible en la pantalla o tarjeta activa.
+ * Muestra un solo estado útil a la vez (Temporizador > Música real > Batería al cargar)
+ * y evita duplicar información ya visible o mostrar etiquetas vacías como "Música".
  */
 @Composable
 fun CameraIslandOverlay(
@@ -60,7 +72,7 @@ fun CameraIslandOverlay(
     activeDuoCard: DuoCardType,
     clockShowBattery: Boolean,
     generalTimer: GeneralTimerState,
-    isMusicPlaying: Boolean,
+    music: MusicTrackState,
     musicAccent: Color,
     batteryStatus: BatteryStatus,
     modifier: Modifier = Modifier
@@ -73,7 +85,8 @@ fun CameraIslandOverlay(
     val canShowTimer = (generalTimer.isRunning || generalTimer.isPaused || generalTimer.isFinished) &&
         !(currentPage == NightstandPage.DUO && activeDuoCard == DuoCardType.GENERAL_TIMER)
 
-    val canShowMusic = isMusicPlaying &&
+    val musicLabel = formatMusicIslandLabel(music)
+    val canShowMusic = musicLabel != null &&
         currentPage != NightstandPage.MUSIC &&
         !(currentPage == NightstandPage.DUO && activeDuoCard == DuoCardType.MUSIC)
 
@@ -89,10 +102,10 @@ fun CameraIslandOverlay(
                 tint = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroAmber
             )
         } else null
-        CameraIslandMode.MUSIC -> if (canShowMusic) {
+        CameraIslandMode.MUSIC -> if (canShowMusic && musicLabel != null) {
             IslandStatus(
                 icon = Icons.Rounded.MusicNote,
-                label = "Sonando",
+                label = musicLabel,
                 tint = musicAccent
             )
         } else null
@@ -109,9 +122,9 @@ fun CameraIslandOverlay(
                 label = if (generalTimer.isFinished) "00:00" else formatRemainingMmSs(generalTimer.remainingSeconds),
                 tint = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroAmber
             )
-            canShowMusic -> IslandStatus(
+            canShowMusic && musicLabel != null -> IslandStatus(
                 icon = Icons.Rounded.MusicNote,
-                label = "Música",
+                label = musicLabel,
                 tint = musicAccent
             )
             canShowBattery -> IslandStatus(
@@ -143,6 +156,7 @@ fun CameraIslandOverlay(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 10.dp)
+                        .widthIn(max = 260.dp)
                         .clip(RoundedCornerShape(50))
                         .background(pillBg)
                         .border(1.2.dp, borderTint, RoundedCornerShape(50))
@@ -165,7 +179,9 @@ fun CameraIslandOverlay(
                             fontFeatureSettings = "tnum"
                         ),
                         fontWeight = FontWeight.SemiBold,
-                        color = textTint
+                        color = textTint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

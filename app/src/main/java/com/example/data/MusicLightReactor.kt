@@ -1,11 +1,16 @@
 package com.example.data
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.media.audiofx.Visualizer
+import android.os.Process
 import androidx.core.content.ContextCompat
 import com.example.model.MusicLightPalette
 import com.example.model.MusicLightStyle
@@ -14,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.sqrt
 
 /**
  * Extrae una paleta determinista de 2-3 colores armónicos de la carátula o de los colores elegidos.
@@ -91,14 +97,48 @@ private fun blendArgb(a: Int, b: Int, t: Float): Int {
 }
 
 /**
+ * Extrae energía de graves (~60–240 Hz) y energía RMS general de un bloque PCM 16-bit mono.
+ */
+fun computeAudioBlockEnergy(samples: ShortArray, count: Int): Pair<Float, Float> {
+    if (count <= 0) return 0.02f to 0.02f
+    var dc = 0f
+    var lp1 = 0f
+    var lp2 = 0f
+    var fullSqSum = 0.0
+    var bassSqSum = 0.0
+
+    for (i in 0 until count) {
+        val raw = samples[i] / 32768f
+        dc = dc * 0.995f + raw * 0.005f
+        val x = raw - dc
+        lp1 = lp1 * 0.85f + x * 0.15f
+        lp2 = lp2 * 0.85f + lp1 * 0.15f
+        fullSqSum += (x * x).toDouble()
+        bassSqSum += (lp2 * lp2).toDouble()
+    }
+
+    val fullRms = sqrt(fullSqSum / count.toDouble()).toFloat()
+    val bassRms = sqrt(bassSqSum / count.toDouble()).toFloat()
+    val normalizedBass = (bassRms * 11f).coerceIn(0.02f, 1.0f)
+    val normalizedFull = (fullRms * 8f).coerceIn(0.02f, 1.0f)
+    return normalizedBass to normalizedFull
+}
+
+/**
  * Reactor de música al beat (golpe/grave) para la tira LED:
- * - Usa Visualizer(0) analizando graves bajos (~40–240 Hz) para detectar golpes reales.
- * - Mantiene promedio móvil + detector de pico (beat punch) para cambiar de color dentro de
- *   la paleta elegida o derivada de la carátula, sin colores arcoíris aleatorios.
+ * 1. Intenta primero Visualizer(0) sobre el stream de salida del sistema.
+ * 2. Si Visualizer(0) está bloqueado por ColorOS/vendor, cae automáticamente a captura real
+ *    con micrófono (AudioRecord) escuchando el ambiente para detectar golpes y graves reales.
+ * 3. Solo usa pulso simulado como respaldo si falta permiso RECORD_AUDIO o fallan ambas rutas.
  */
 class MusicLightReactor(private val context: Context) {
 
     private var visualizer: Visualizer? = null
+    private var audioRecord: AudioRecord? = null
+    private var micCaptureThread: Thread? = null
+
+    @Volatile
+    private var isMicCapturing = false
 
     private val _isRealAudioActive = MutableStateFlow(false)
     val isRealAudioActive: StateFlow<Boolean> = _isRealAudioActive.asStateFlow()
@@ -112,7 +152,7 @@ class MusicLightReactor(private val context: Context) {
     @Volatile
     private var latestWaveformEnergy: Float? = null
 
-    private var rollingBassAvg = 0.20f
+    private var rollingBassAvg = 0.12f
     private var beatEnvelope = 0.35f
     private var lastBeatMs = 0L
     private var paletteIndex = 0
@@ -130,7 +170,7 @@ class MusicLightReactor(private val context: Context) {
         stop()
         if (!hasAudioPermission()) {
             _isRealAudioActive.value = false
-            _modeStatusText.value = "Pulso simulado (falta permiso de audio/micrófono)"
+            _modeStatusText.value = "Pulso simulado (falta permiso de audio en Ajustes)"
             AppDiagnosticLogger.logInfo(
                 "Luces Música",
                 "Permiso RECORD_AUDIO no concedido; usando pulso simulado."
@@ -138,6 +178,38 @@ class MusicLightReactor(private val context: Context) {
             return
         }
 
+        val visualizerResult = tryStartVisualizer()
+        if (visualizerResult == null) {
+            _isRealAudioActive.value = true
+            _modeStatusText.value = "Audio real (sistema)"
+            return
+        }
+
+        val visFullMsg = formatFullThrowable(visualizerResult)
+        AppDiagnosticLogger.logError(
+            "Luces Música",
+            "Visualizer(0) bloqueado [$visFullMsg]; cambiando a ruta real con micrófono (AudioRecord).",
+            visualizerResult
+        )
+
+        val micFailure = tryStartMicrophoneCapture()
+        if (micFailure == null) {
+            _isRealAudioActive.value = true
+            _modeStatusText.value = "Audio real (micrófono)"
+            return
+        }
+
+        _isRealAudioActive.value = false
+        val micDetail = formatFullThrowable(micFailure).take(90)
+        _modeStatusText.value = "Pulso simulado (Visualizer y micrófono bloqueados: $micDetail)"
+        AppDiagnosticLogger.logError(
+            "Luces Música",
+            "Fallo ruta alternativa AudioRecord [$micDetail]; usando pulso simulado.",
+            micFailure
+        )
+    }
+
+    private fun tryStartVisualizer(): Throwable? {
         val range = runCatching { Visualizer.getCaptureSizeRange() }.getOrElse { intArrayOf(128, 1024) }
         val candidateSizes = listOf(
             256.coerceIn(range[0], range[1]),
@@ -185,7 +257,6 @@ class MusicLightReactor(private val context: Context) {
                             samplingRate: Int
                         ) {
                             if (fft == null || fft.size < 12) return
-                            // Sub-bass & kick region (~40 - 260 Hz)
                             var bassSum = 0f
                             val maxBassBin = minOf(4, fft.size / 2 - 1).coerceAtLeast(1)
                             for (i in 1..maxBassBin) {
@@ -217,37 +288,111 @@ class MusicLightReactor(private val context: Context) {
                 true
             }
             if (attempt.isSuccess) {
-                lastError = null
-                break
+                AppDiagnosticLogger.logInfo(
+                    "Luces Música",
+                    "Visualizer(0) real iniciado (captureSize=$activeCaptureSize, rate=${activeRate}mHz)."
+                )
+                return null
             } else {
                 lastError = attempt.exceptionOrNull()
             }
         }
+        return lastError ?: IllegalStateException("Visualizer(0) no disponible")
+    }
 
-        if (visualizer != null) {
-            _isRealAudioActive.value = true
-            _modeStatusText.value = "Audio real del sistema activo"
-            AppDiagnosticLogger.logInfo(
-                "Luces Música",
-                "Visualizer(0) real iniciado (captureSize=$activeCaptureSize, rate=${activeRate}mHz)."
-            )
-        } else {
-            _isRealAudioActive.value = false
-            val errDetail = lastError?.let { "${it.javaClass.simpleName}: ${it.message.orEmpty().take(60)}" }
-                ?: "error desconocido"
-            _modeStatusText.value = "Pulso simulado (Visualizer bloqueado: ${lastError?.javaClass?.simpleName ?: "sistema"})"
-            AppDiagnosticLogger.logError(
-                "Luces Música",
-                "Visualizer(0) bloqueado en este dispositivo ($errDetail); usando pulso simulado.",
-                lastError
-            )
+    @SuppressLint("MissingPermission")
+    private fun tryStartMicrophoneCapture(): Throwable? {
+        val sampleRate = 16_000
+        val minBufBytes = AudioRecord.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBufBytes <= 0) {
+            return IllegalStateException("AudioRecord.getMinBufferSize retornó $minBufBytes")
         }
+
+        val bufferBytes = maxOf(minBufBytes, 2048)
+        val sources = listOf(
+            MediaRecorder.AudioSource.MIC to "MIC",
+            MediaRecorder.AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
+            MediaRecorder.AudioSource.DEFAULT to "DEFAULT"
+        )
+
+        var lastError: Throwable? = null
+        for ((source, sourceLabel) in sources) {
+            val attempt = runCatching {
+                val record = AudioRecord(
+                    source,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferBytes
+                )
+                if (record.state != AudioRecord.STATE_INITIALIZED) {
+                    record.release()
+                    error("AudioRecord($sourceLabel) estado=${record.state} sin inicializar")
+                }
+                record.startRecording()
+                if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    record.release()
+                    error("AudioRecord($sourceLabel) no pudo iniciar grabación (estado=${record.recordingState})")
+                }
+
+                audioRecord = record
+                isMicCapturing = true
+                micCaptureThread = Thread({
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                    val readShorts = ShortArray(512)
+                    while (isMicCapturing) {
+                        val readCount = runCatching {
+                            record.read(readShorts, 0, readShorts.size)
+                        }.getOrDefault(-1)
+                        if (readCount > 0) {
+                            val (bass, full) = computeAudioBlockEnergy(readShorts, readCount)
+                            latestBassEnergy = bass
+                            latestWaveformEnergy = full
+                        } else if (readCount < 0) {
+                            break
+                        }
+                    }
+                }, "buro-mic-beat").apply {
+                    isDaemon = true
+                    start()
+                }
+                AppDiagnosticLogger.logInfo(
+                    "Luces Música",
+                    "AudioRecord micrófono activo ($sourceLabel, ${sampleRate}Hz, buf=$bufferBytes)."
+                )
+                true
+            }
+            if (attempt.isSuccess) {
+                return null
+            } else {
+                lastError = attempt.exceptionOrNull()
+            }
+        }
+        return lastError ?: IllegalStateException("No se pudo abrir AudioRecord")
+    }
+
+    private fun formatFullThrowable(t: Throwable): String {
+        val causeText = t.cause?.let { " | causa: ${it.javaClass.name}: ${it.message.orEmpty()}" }.orEmpty()
+        return "${t.javaClass.name}: ${t.message ?: "(sin mensaje)"}$causeText"
     }
 
     fun stop() {
+        isMicCapturing = false
+        micCaptureThread?.interrupt()
+        micCaptureThread = null
+        runCatching {
+            audioRecord?.stop()
+            audioRecord?.release()
+        }
+        audioRecord = null
+
         latestBassEnergy = null
         latestWaveformEnergy = null
-        rollingBassAvg = 0.20f
+        rollingBassAvg = 0.12f
         beatEnvelope = 0.35f
         lastBeatMs = 0L
         currentDisplayColor = null
@@ -277,9 +422,9 @@ class MusicLightReactor(private val context: Context) {
         val realEnergy = latestBassEnergy ?: latestWaveformEnergy
 
         if (_isRealAudioActive.value && realEnergy != null) {
-            rollingBassAvg = rollingBassAvg * 0.90f + realEnergy * 0.10f
-            val thresholdFactor = (1.32f - (sens - 0.5f) * 0.24f).coerceIn(1.05f, 1.46f)
-            val minEnergyGate = (0.22f / sens).coerceIn(0.10f, 0.42f)
+            rollingBassAvg = (rollingBassAvg * 0.90f + realEnergy * 0.10f).coerceAtLeast(0.03f)
+            val thresholdFactor = (1.30f - (sens - 0.5f) * 0.24f).coerceIn(1.04f, 1.44f)
+            val minEnergyGate = ((if (audioRecord != null) 0.055f else 0.18f) / sens).coerceIn(0.03f, 0.40f)
             val cooldownMs = if (style == MusicLightStyle.PARTY) 160L else 290L
 
             val isBeatHit = realEnergy > rollingBassAvg * thresholdFactor &&
@@ -294,11 +439,11 @@ class MusicLightReactor(private val context: Context) {
                 }
             } else {
                 val decay = if (style == MusicLightStyle.PARTY) 0.78f else 0.89f
-                val floor = if (style == MusicLightStyle.CHILL) 0.30f else 0.16f
+                val floor = if (style == MusicLightStyle.CHILL) 0.28f else 0.14f
                 beatEnvelope = maxOf(floor, beatEnvelope * decay)
             }
         } else if (isMusicPlaying) {
-            // Deterministic 118 BPM fallback when hardware blocks Visualizer or stream silent
+            // Respaldo determinista solo cuando falta permiso o fallaron Visualizer y micrófono
             simulatedBeatAccumMs += tickIntervalMs
             val beatPeriodMs = if (style == MusicLightStyle.PARTY) 508L else 760L
             if (simulatedBeatAccumMs >= beatPeriodMs) {

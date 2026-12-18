@@ -40,9 +40,9 @@ Formato de `version.json`:
 
 ```json
 {
-  "versionName": "0.1.5",
-  "versionCode": 6,
-  "apkUrl": "https://github.com/daur2221-hub/reloj-buro/releases/download/v0.1.5/reloj-buro-0.1.5-debug.apk"
+  "versionName": "0.1.6",
+  "versionCode": 7,
+  "apkUrl": "https://github.com/daur2221-hub/reloj-buro/releases/download/v0.1.6/reloj-buro-0.1.6-debug.apk"
 }
 ```
 

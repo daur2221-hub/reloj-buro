@@ -202,7 +202,7 @@ data class BuroSettings(
     val clockCustomLabel: String = "",
     val clockUse24Hour: Boolean = true,
     val cameraIslandMode: CameraIslandMode = CameraIslandMode.AUTO,
-    val sunriseAlarmEnabled: Boolean = false,
+    val sunriseAlarmEnabled: Boolean = true,
     val sunriseLeadMinutes: Int = 10
 ) {
     val ledCalibration: LedColorCalibration
@@ -217,6 +217,7 @@ data class BuroSettings(
 data class PermissionStatusSnapshot(
     val hasPostNotifications: Boolean = false,
     val hasOverlayPermission: Boolean = false,
+    val hasFullScreenIntentPermission: Boolean = true,
     val isDreamServiceEnabled: Boolean = false,
     val hasNotificationListenerAccess: Boolean = false,
     val hasCoarseLocation: Boolean = false,
@@ -232,10 +233,13 @@ data class DockDiagnosticsState(
     val isCharging: Boolean = false,
     val isLandscape: Boolean = false,
     val isPhysicalLandscape: Boolean = false,
+    val isStill: Boolean = false,
     val isDeviceLocked: Boolean = false,
     val isInteractive: Boolean = true,
     val canDrawOverlays: Boolean = false,
+    val canUseFullScreenIntent: Boolean = true,
     val isBatteryOptIgnored: Boolean = false,
+    val surveillanceWindowRemainingSec: Int? = null,
     val autoDockPendingSeconds: Int? = null,
     val lastChargerEvent: String = "Sin eventos aún"
 )

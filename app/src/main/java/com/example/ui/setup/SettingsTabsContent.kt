@@ -154,6 +154,7 @@ fun SettingsTabBody(
     onToggleAutoDock: (Boolean) -> Unit,
     onRequestPostNotifications: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
+    onOpenFullScreenIntentSettings: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onOpenBatteryOptimizationSettings: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit,
@@ -1060,6 +1061,15 @@ fun SettingsTabBody(
                     onAction = onOpenOverlaySettings
                 )
 
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    PermissionActionRow(
+                        label = "Pantalla completa sobre bloqueo (fullScreenIntent)",
+                        granted = permissions.hasFullScreenIntentPermission,
+                        buttonText = "Abrir ajuste",
+                        onAction = onOpenFullScreenIntentSettings
+                    )
+                }
+
                 PermissionActionRow(
                     label = "Protector de pantalla (DreamService)",
                     granted = permissions.isDreamServiceEnabled,
@@ -1080,15 +1090,22 @@ fun SettingsTabBody(
                 DiagnosticStatusLine("Cargador conectado", if (dockDiagnostics.isCharging) "Sí" else "No", dockDiagnostics.isCharging)
                 DiagnosticStatusLine("Orientación sistema", if (dockDiagnostics.isLandscape) "Horizontal" else "Vertical", dockDiagnostics.isLandscape)
                 DiagnosticStatusLine("Sensor físico", if (dockDiagnostics.isPhysicalLandscape) "Horizontal" else "Vertical", dockDiagnostics.isPhysicalLandscape)
+                DiagnosticStatusLine("Movimiento / reposo", if (dockDiagnostics.isStill) "En reposo" else "En movimiento", dockDiagnostics.isStill)
+                DiagnosticStatusLine(
+                    "Ventana vigilancia 60s",
+                    dockDiagnostics.surveillanceWindowRemainingSec?.let { "${it}s" } ?: "En espera",
+                    dockDiagnostics.surveillanceWindowRemainingSec != null
+                )
                 DiagnosticStatusLine("Bloqueo de pantalla", if (dockDiagnostics.isDeviceLocked) "Bloqueada" else "Desbloqueada", true)
                 DiagnosticStatusLine("Estado de pantalla", if (dockDiagnostics.isInteractive) "Encendida" else "Apagada", true)
                 DiagnosticStatusLine(
                     "Auto-apertura",
                     dockDiagnostics.autoDockPendingSeconds?.let { "En ${it}s…" }
-                        ?: if (dockDiagnostics.isCharging && (dockDiagnostics.isLandscape || dockDiagnostics.isPhysicalLandscape)) "Activa" else "En espera",
+                        ?: if (dockDiagnostics.isCharging && (dockDiagnostics.isLandscape || dockDiagnostics.isPhysicalLandscape)) "Lista" else "En espera",
                     dockDiagnostics.autoDockPendingSeconds != null || (dockDiagnostics.isCharging && (dockDiagnostics.isLandscape || dockDiagnostics.isPhysicalLandscape))
                 )
                 DiagnosticStatusLine("Permiso overlay", if (dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission) "Concedido" else "Falta", dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission)
+                DiagnosticStatusLine("Pantalla completa (fullScreenIntent)", if (dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission) "Concedido" else "Falta", dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission)
                 DiagnosticStatusLine("Protector DreamService", if (permissions.isDreamServiceEnabled) "Activo" else "No elegido", permissions.isDreamServiceEnabled)
                 DiagnosticStatusLine("Sin ahorro de batería", if (dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations) "Sí" else "Falta", dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations)
                 Text(

@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
         launchedViaAutoDock = intent?.getBooleanExtra(DockMonitorService.EXTRA_AUTO_DOCKED, false) == true
         sawChargingSession = isCurrentlyCharging()
         if (launchedViaAutoDock) {
+            DockMonitorService.cancelFullScreenWakeNotification(this)
             viewModel.openNightstandFromAutoDock()
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
@@ -230,6 +231,7 @@ class MainActivity : ComponentActivity() {
                         onToggleAutoDock = viewModel::setAutoDockEnabled,
                         onSkipAutoDock = viewModel::skipAutoDockForNow,
                         onOpenOverlaySettings = viewModel::openOverlayPermissionSettings,
+                        onOpenFullScreenIntentSettings = viewModel::openFullScreenIntentSettings,
                         onOpenDreamSettings = viewModel::openDreamSettings,
                         onOpenBatteryOptimizationSettings = viewModel::openBatteryOptimizationSettings,
                         onOpenAppDetailsSettings = viewModel::openAppDetailsSettings,
@@ -316,6 +318,7 @@ class MainActivity : ComponentActivity() {
                         onWakeFromSleep = { viewModel.wakeFromSleep() },
                         onOpenSettings = { viewModel.openSetupWizard() },
                         onOpenOtaSettings = { viewModel.openSetupWizard(SettingsTab.ADVANCED) },
+                        onDirectOtaUpdate = viewModel::downloadAndInstallFromBanner,
                         onDismissOtaBanner = viewModel::dismissOtaBanner,
                         onSelectDuoCard = viewModel::selectActiveDuoCard,
                         onToggleMusicPlayPause = viewModel::togglePlayPause,
@@ -353,6 +356,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(DockMonitorService.EXTRA_AUTO_DOCKED, false)) {
+            DockMonitorService.cancelFullScreenWakeNotification(this)
             launchedViaAutoDock = true
             sawChargingSession = true
             viewModel.openNightstandFromAutoDock()
@@ -398,16 +402,21 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         isForegroundStarted = true
+        DockMonitorService.isActivityVisible = true
+        DockMonitorService.cancelFullScreenWakeNotification(this)
         viewModel.onForegroundStarted()
     }
 
     override fun onResume() {
         super.onResume()
+        DockMonitorService.isActivityVisible = true
+        DockMonitorService.cancelFullScreenWakeNotification(this)
         viewModel.onResumed()
     }
 
     override fun onStop() {
         isForegroundStarted = false
+        DockMonitorService.isActivityVisible = false
         DockMonitorService.setNightstandActive(applicationContext, false)
         viewModel.onForegroundStopped()
         super.onStop()

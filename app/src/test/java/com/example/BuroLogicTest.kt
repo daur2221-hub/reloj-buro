@@ -3,6 +3,7 @@ package com.example
 import androidx.compose.ui.unit.IntOffset
 import com.example.data.LyricsRepository
 import com.example.data.calibrateAndScaleRgb
+import com.example.data.computeAudioBlockEnergy
 import com.example.model.BurnInMode
 import com.example.model.BuroSettings
 import com.example.model.CinemaTone
@@ -13,15 +14,21 @@ import com.example.model.LedColorCalibration
 import com.example.model.LedEffectSpeed
 import com.example.model.LedEffectType
 import com.example.model.LightResponseSpeed
+import com.example.model.MusicTrackState
 import com.example.ui.components.calculateBurnInOffset
 import com.example.ui.components.findActiveLyricIndex
 import com.example.ui.components.findProportionalPlainLyricIndex
 import com.example.ui.components.formatDurationPair
+import com.example.ui.components.formatMusicIslandLabel
+import com.example.ui.computeSunriseProgressAndRemainingMs
 import com.example.ui.nightstand.formatRemainingMmSs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.sin
 
 class BuroLogicTest {
 
@@ -125,5 +132,85 @@ class BuroLogicTest {
         assertEquals(ClockFontStyle.OUTFIT, defaults.clockFontStyle)
         assertEquals(ClockFontWeightOption.MEDIUM, defaults.clockFontWeight)
         assertEquals(ClockColorPreset.IVORY, defaults.clockColorPreset)
+        assertTrue(defaults.sunriseAlarmEnabled)
+    }
+
+    @Test
+    fun audioBlockEnergy_detectsBassSineOverSilence() {
+        val silence = ShortArray(512) { 0 }
+        val (silentBass, silentFull) = computeAudioBlockEnergy(silence, silence.size)
+        assertTrue(silentBass <= 0.05f)
+        assertTrue(silentFull <= 0.05f)
+
+        val bassSine = ShortArray(512) { idx ->
+            (sin(2.0 * PI * 90.0 * idx / 16_000.0) * 14_000.0).toInt().toShort()
+        }
+        val (activeBass, activeFull) = computeAudioBlockEnergy(bassSine, bassSine.size)
+        assertTrue(activeBass > 0.35f)
+        assertTrue(activeFull > 0.35f)
+    }
+
+    @Test
+    fun musicIslandLabel_showsRealTrackAndHidesSampleOrPaused() {
+        val samplePlaying = MusicTrackState(
+            title = "Midnight City",
+            artist = "M83",
+            isPlaying = true,
+            isSampleData = true
+        )
+        assertNull(formatMusicIslandLabel(samplePlaying))
+
+        val pausedReal = MusicTrackState(
+            title = "Nights",
+            artist = "Frank Ocean",
+            isPlaying = false,
+            isSampleData = false
+        )
+        assertNull(formatMusicIslandLabel(pausedReal))
+
+        val shortReal = MusicTrackState(
+            title = "Nights",
+            artist = "Frank Ocean",
+            isPlaying = true,
+            isSampleData = false
+        )
+        assertEquals("Nights · Frank Ocean", formatMusicIslandLabel(shortReal))
+
+        val longReal = MusicTrackState(
+            title = "Very Long Song Title From Bed",
+            artist = "Artist Name",
+            isPlaying = true,
+            isSampleData = false
+        )
+        val formatted = formatMusicIslandLabel(longReal)
+        assertTrue(formatted != null && formatted.length <= 26 && formatted.endsWith("…"))
+    }
+
+    @Test
+    fun sunriseProgress_scalesProportionallyWithRemainingTime() {
+        val alarmMs = 1_000_000_000L
+        val (beforeStart, remBefore) = computeSunriseProgressAndRemainingMs(
+            nowMs = alarmMs - 15 * 60_000L,
+            alarmTriggerMs = alarmMs,
+            leadMinutes = 10
+        )
+        assertEquals(0f, beforeStart, 0.001f)
+        assertEquals(15 * 60_000L, remBefore)
+
+        val (halfway, remHalf) = computeSunriseProgressAndRemainingMs(
+            nowMs = alarmMs - 5 * 60_000L,
+            alarmTriggerMs = alarmMs,
+            leadMinutes = 10
+        )
+        assertEquals(0.5f, halfway, 0.01f)
+        assertEquals(5 * 60_000L, remHalf)
+
+        val (nearAlarm, remNear) = computeSunriseProgressAndRemainingMs(
+            nowMs = alarmMs - 60_000L,
+            alarmTriggerMs = alarmMs,
+            leadMinutes = 10
+        )
+        assertEquals(0.9f, nearAlarm, 0.01f)
+        assertEquals(60_000L, remNear)
     }
 }

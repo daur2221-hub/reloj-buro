@@ -128,6 +128,7 @@ fun SetupWizardScreen(
     onToggleAutoDock: (Boolean) -> Unit,
     onSkipAutoDock: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
+    onOpenFullScreenIntentSettings: () -> Unit = {},
     onOpenDreamSettings: () -> Unit,
     onOpenBatteryOptimizationSettings: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit,
@@ -465,6 +466,7 @@ fun SetupWizardScreen(
                             }
                         },
                         onOpenOverlaySettings = onOpenOverlaySettings,
+                        onOpenFullScreenIntentSettings = onOpenFullScreenIntentSettings,
                         onOpenDreamSettings = onOpenDreamSettings,
                         onOpenBatteryOptimizationSettings = onOpenBatteryOptimizationSettings,
                         onOpenAppDetailsSettings = onOpenAppDetailsSettings,
@@ -516,6 +518,7 @@ fun SetupWizardScreen(
                                 }
                             },
                             onOpenOverlaySettings = onOpenOverlaySettings,
+                            onOpenFullScreenIntentSettings = onOpenFullScreenIntentSettings,
                             onOpenDreamSettings = onOpenDreamSettings,
                             onOpenBatteryOptimizationSettings = onOpenBatteryOptimizationSettings,
                             onOpenAppDetails = onOpenAppDetailsSettings,
@@ -682,6 +685,7 @@ private fun StepDockActivation(
     onToggleAutoDock: (Boolean) -> Unit,
     onRequestNotifPermission: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
+    onOpenFullScreenIntentSettings: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onOpenBatteryOptimizationSettings: () -> Unit,
     onOpenAppDetails: () -> Unit,
@@ -727,6 +731,15 @@ private fun StepDockActivation(
                 buttonText = "Abrir ajuste",
                 onAction = onOpenOverlaySettings
             )
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                PermissionActionRow(
+                    label = "Pantalla completa sobre bloqueo (fullScreenIntent)",
+                    granted = permissions.hasFullScreenIntentPermission,
+                    buttonText = "Abrir ajuste",
+                    onAction = onOpenFullScreenIntentSettings
+                )
+            }
 
             PermissionActionRow(
                 label = "Protector de pantalla (DreamService)",

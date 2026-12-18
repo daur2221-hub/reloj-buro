@@ -5,4 +5,5 @@
     <string name="dock_channel_name">Modo buró automático</string>
     <string name="dock_notification_title">Buró listo para modo nocturno</string>
     <string name="dock_notification_text">Se abrirá al conectar el cargador en horizontal.</string>
+    <string name="dock_wake_channel_name">Activación en pantalla bloqueada</string>
 </resources>

@@ -640,7 +640,7 @@ private fun DuoCardBody(
 
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Header: clickable art + title/artist opens active player
                 Row(
@@ -720,16 +720,16 @@ private fun DuoCardBody(
                     }
                 }
 
-                // Middle: balanced dark-scrim box for Instagram-style lyrics or centered EQ
-                val duoLyricsBg = if (ambientMode == AmbientLightMode.NIGHT) Color(0xCC120202) else Color(0xAA080C14)
+                // Middle: light, airy translucent backdrop for Instagram-style lyrics or centered EQ
+                val duoLyricsBg = if (ambientMode == AmbientLightMode.NIGHT) Color(0x6E140303) else Color(0x520B1019)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(duoLyricsBg)
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                         .clickable(onClick = onOpenMusicApp),
                     contentAlignment = Alignment.Center
                 ) {

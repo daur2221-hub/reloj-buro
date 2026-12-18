@@ -32,6 +32,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.OtaStatus
+import com.example.data.RemoteVersionInfo
 import com.example.model.AmbientLightMode
 import com.example.model.BatteryStatus
 import com.example.model.BleConnectionState
@@ -56,6 +57,7 @@ import com.example.ui.components.DynamicSkyBackground
 import com.example.ui.components.OtaPushBanner
 import com.example.ui.components.calculateBurnInOffset
 import com.example.ui.components.deriveMusicAccentColor
+import com.example.ui.components.shouldShowOtaPushBanner
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroNightRed
 import kotlinx.coroutines.launch
@@ -101,6 +103,7 @@ fun NightstandShell(
     onWakeFromSleep: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenOtaSettings: () -> Unit,
+    onDirectOtaUpdate: (RemoteVersionInfo) -> Unit = {},
     onDismissOtaBanner: (Int) -> Unit,
     onSelectDuoCard: (DuoCardType) -> Unit,
     onToggleMusicPlayPause: () -> Unit,
@@ -359,10 +362,7 @@ fun NightstandShell(
             }
         }
 
-        val otaUpdate = (otaStatus as? OtaStatus.UpdateAvailable)?.remote
-        val isOtaBannerVisible = otaUpdate != null &&
-            ambientMode != AmbientLightMode.SLEEP &&
-            otaUpdate.versionCode != dismissedOtaVersionCode
+        val isOtaBannerVisible = shouldShowOtaPushBanner(otaStatus, ambientMode, dismissedOtaVersionCode)
 
         // 3. Centered discreet top pill (hidden cleanly while OTA push banner is visible)
         if (!isOtaBannerVisible) {
@@ -373,7 +373,7 @@ fun NightstandShell(
                 activeDuoCard = activeDuoCard,
                 clockShowBattery = settings.clockShowBattery,
                 generalTimer = generalTimer,
-                isMusicPlaying = music.isPlaying,
+                music = music,
                 musicAccent = islandMusicAccent,
                 batteryStatus = batteryStatus,
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
@@ -385,6 +385,7 @@ fun NightstandShell(
             otaStatus = otaStatus,
             ambientMode = effectiveUiAmbient,
             dismissedVersionCode = dismissedOtaVersionCode,
+            onUpdateNow = onDirectOtaUpdate,
             onOpenOtaUpdate = onOpenOtaSettings,
             onDismiss = onDismissOtaBanner,
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)

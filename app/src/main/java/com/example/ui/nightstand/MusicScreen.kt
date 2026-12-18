@@ -93,21 +93,21 @@ fun MusicScreen(
         (music.positionMs.toFloat() / music.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
-    val lyricsBackdrop = if (ambientMode == AmbientLightMode.NIGHT) {
-        Color(0xEA0C0202)
+    val playerCardBackdrop = if (ambientMode == AmbientLightMode.NIGHT) {
+        Color(0xD80E0202)
     } else {
-        Color(0xDC080C14)
+        Color(0xBF090D16)
     }
-    val lyricsBorder = if (ambientMode == AmbientLightMode.NIGHT) {
-        BuroNightRed.copy(alpha = 0.28f)
+    val playerCardBorder = if (ambientMode == AmbientLightMode.NIGHT) {
+        BuroNightRed.copy(alpha = 0.24f)
     } else {
-        Color.White.copy(alpha = 0.14f)
+        Color.White.copy(alpha = 0.12f)
     }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 52.dp, end = 32.dp, top = 26.dp, bottom = 22.dp)
+            .padding(start = 52.dp, end = 28.dp, top = 26.dp, bottom = 22.dp)
     ) {
         val isWide = maxWidth >= 500.dp
 
@@ -115,7 +115,7 @@ fun MusicScreen(
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(26.dp)
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 AlbumArtPanel(
                     music = music,
@@ -127,11 +127,16 @@ fun MusicScreen(
                         .testTag("music_album_art_button")
                 )
 
+                // Single spacious translucent card enclosing all right-side music controls and lyrics
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(0.92f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .fillMaxHeight(0.94f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(playerCardBackdrop)
+                        .border(1.dp, playerCardBorder, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 22.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
@@ -167,10 +172,10 @@ fun MusicScreen(
                         Surface(
                             onClick = onToggleLyricsView,
                             shape = RoundedCornerShape(14.dp),
-                            color = if (showLyricsView) accent.copy(alpha = 0.22f) else lyricsBackdrop,
+                            color = if (showLyricsView) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
                             border = BorderStroke(
                                 1.dp,
-                                if (showLyricsView) accent.copy(alpha = 0.65f) else lyricsBorder
+                                if (showLyricsView) accent.copy(alpha = 0.65f) else playerCardBorder
                             ),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
@@ -197,16 +202,13 @@ fun MusicScreen(
                         }
                     }
 
-                    // Balanced central panel with high-contrast dark scrim so daytime sky never washes out lyrics
+                    // Open lyrics / EQ stage breathing freely inside the single player card
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
                             .heightIn(min = 96.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(lyricsBackdrop)
-                            .border(1.dp, lyricsBorder, RoundedCornerShape(18.dp))
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (showLyricsView) {
@@ -373,8 +375,8 @@ fun MusicScreen(
                         .fillMaxWidth()
                         .height(104.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(lyricsBackdrop)
-                        .border(1.dp, lyricsBorder, RoundedCornerShape(16.dp))
+                        .background(playerCardBackdrop)
+                        .border(1.dp, playerCardBorder, RoundedCornerShape(16.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {

@@ -84,19 +84,16 @@ class AlarmRepository(private val context: Context) {
             cancelSunriseAlarm()
             return
         }
-        if (!canScheduleExactAlarms()) {
-            cancelSunriseAlarm()
-            AppDiagnosticLogger.logInfo("Amanecer", "Permiso de alarmas exactas pendiente; amanecer en espera.")
-            return
-        }
         val next = runCatching { mgr.nextAlarmClock }.getOrNull()
         if (next == null) {
             cancelSunriseAlarm()
             return
         }
 
-        val leadMs = leadMinutes.coerceIn(0, 20) * 60_000L
-        val targetSunriseMs = (next.triggerTime - leadMs).coerceAtLeast(System.currentTimeMillis() + 5_000L)
+        val nowMs = System.currentTimeMillis()
+        val effectiveLeadMin = leadMinutes.coerceIn(0, 20).let { if (it == 0) 1 else it }
+        val leadMs = effectiveLeadMin * 60_000L
+        val targetSunriseMs = (next.triggerTime - leadMs).coerceAtLeast(nowMs + 2_000L)
         if (lastScheduledTriggerMs == targetSunriseMs) return
 
         val intent = Intent(context, SunriseAlarmReceiver::class.java).apply {
@@ -112,10 +109,17 @@ class AlarmRepository(private val context: Context) {
         )
 
         runCatching {
-            mgr.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetSunriseMs, pi)
+            if (canScheduleExactAlarms()) {
+                mgr.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetSunriseMs, pi)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                mgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetSunriseMs, pi)
+            } else {
+                mgr.set(AlarmManager.RTC_WAKEUP, targetSunriseMs, pi)
+            }
             lastScheduledTriggerMs = targetSunriseMs
             val fmt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(targetSunriseMs))
-            AppDiagnosticLogger.logInfo("Amanecer", "Programado encendido LED gradual a las $fmt.")
+            val modeTag = if (canScheduleExactAlarms()) "exacta" else "aproximada"
+            AppDiagnosticLogger.logInfo("Amanecer", "Programado amanecer LED ($modeTag) a las $fmt.")
         }.onFailure { err ->
             AppDiagnosticLogger.logError("Amanecer", "No se pudo programar alarma de amanecer", err)
         }

@@ -1,6 +1,5 @@
 package com.example.ui.nightstand
 
-import android.Manifest
 import android.graphics.Color as AndroidColor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -150,13 +149,6 @@ fun LightsScreen(
         }
     }
 
-    val audioPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) {
-        onRefreshPermissions()
-        onStartEffect(LedEffectType.MUSIC_SYNC)
-    }
-
     // Never apply night red tint to the color picker / lights screen
     val primaryText = BuroIvory
     val secondaryText = BuroMuted
@@ -236,9 +228,6 @@ fun LightsScreen(
                         primaryText = primaryText,
                         secondaryText = secondaryText,
                         accent = accent,
-                        onRequestAudioPermission = {
-                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        },
                         onStartEffect = onStartEffect,
                         onStopEffect = onStopEffect,
                         onSelectEffectSpeed = onSelectEffectSpeed,
@@ -313,9 +302,6 @@ fun LightsScreen(
                             primaryText = primaryText,
                             secondaryText = secondaryText,
                             accent = accent,
-                            onRequestAudioPermission = {
-                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            },
                             onStartEffect = onStartEffect,
                             onStopEffect = onStopEffect,
                             onSelectEffectSpeed = onSelectEffectSpeed,
@@ -351,12 +337,18 @@ private fun PowerColorAndTimerSection(
     onSelectTimerMinutes: (Int?) -> Unit
 ) {
     var showColorWheelDialog by remember { mutableStateOf(false) }
+    var colorBeforeWheel by remember { mutableIntStateOf(selectedColorArgb) }
     var wheelPreviewArgb by remember(selectedColorArgb) { mutableIntStateOf(selectedColorArgb) }
     var timerDraftMinutes by remember { mutableIntStateOf(0) }
     val displayedTimerMins = ledTimerRemainingSec?.let { ((it + 59) / 60).coerceIn(1, 60) } ?: timerDraftMinutes
 
     if (showColorWheelDialog) {
-        Dialog(onDismissRequest = { showColorWheelDialog = false }) {
+        Dialog(
+            onDismissRequest = {
+                onChangeColorAndBrightness(colorBeforeWheel, brightness, false)
+                showColorWheelDialog = false
+            }
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -400,6 +392,7 @@ private fun PowerColorAndTimerSection(
                     selectedColorArgb = wheelPreviewArgb,
                     onColorChanged = { previewArgb ->
                         wheelPreviewArgb = previewArgb
+                        onChangeColorAndBrightness(previewArgb, brightness, true)
                     },
                     modifier = Modifier
                         .size(196.dp)
@@ -411,7 +404,10 @@ private fun PowerColorAndTimerSection(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { showColorWheelDialog = false },
+                        onClick = {
+                            onChangeColorAndBrightness(colorBeforeWheel, brightness, false)
+                            showColorWheelDialog = false
+                        },
                         border = BorderStroke(1.dp, BuroCardBorder),
                         modifier = Modifier
                             .weight(1f)
@@ -555,6 +551,7 @@ private fun PowerColorAndTimerSection(
             )
             Surface(
                 onClick = {
+                    colorBeforeWheel = selectedColorArgb
                     wheelPreviewArgb = selectedColorArgb
                     showColorWheelDialog = true
                 },
@@ -740,7 +737,6 @@ private fun EffectsControlSection(
     primaryText: Color,
     secondaryText: Color,
     accent: Color,
-    onRequestAudioPermission: () -> Unit,
     onStartEffect: (LedEffectType) -> Unit,
     onStopEffect: () -> Unit,
     onSelectEffectSpeed: (LedEffectSpeed) -> Unit,
@@ -972,29 +968,20 @@ private fun EffectsControlSection(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = musicReactorStatus,
                     style = MaterialTheme.typography.labelMedium,
                     color = secondaryText,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (!hasRecordAudioPermission) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    OutlinedButton(
-                        onClick = onRequestAudioPermission,
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier.height(40.dp)
-                    ) {
-                        Text("Audio real", color = accent, style = MaterialTheme.typography.labelMedium)
-                    }
+                    Text(
+                        text = "Activa el permiso de audio en Ajustes → Música para captar el ritmo real.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent
+                    )
                 }
             }
 

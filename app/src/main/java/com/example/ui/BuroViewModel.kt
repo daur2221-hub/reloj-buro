@@ -79,6 +79,23 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 
+fun computeSunriseProgressAndRemainingMs(
+    nowMs: Long,
+    alarmTriggerMs: Long?,
+    leadMinutes: Int
+): Pair<Float, Long> {
+    val effectiveLeadMinutes = leadMinutes.coerceIn(0, 20).let { if (it == 0) 3 else it }
+    val totalLeadMs = effectiveLeadMinutes * 60_000L
+    if (alarmTriggerMs == null || alarmTriggerMs <= nowMs) {
+        return 0f to totalLeadMs.coerceAtMost(900_000L)
+    }
+    val windowStartMs = alarmTriggerMs - totalLeadMs
+    val elapsedMs = (nowMs - windowStartMs).coerceIn(0L, totalLeadMs)
+    val startProgress = (elapsedMs.toFloat() / totalLeadMs.toFloat()).coerceIn(0f, 0.96f)
+    val remainingMs = (alarmTriggerMs - nowMs).coerceAtLeast(15_000L)
+    return startProgress to remainingMs
+}
+
 class BuroViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
@@ -189,6 +206,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private var hasCheckedOtaThisConfigOpen = false
     private var hasCheckedOtaInSession = false
     private var lastBurnInConfigPair: Pair<BurnInMode, Int>? = null
+    private var lastSunriseAlarmTriggerMs: Long? = null
 
     val ambientMode: StateFlow<AmbientLightMode> = ambientLightController.ambientMode
     val isTemporarilyBright: StateFlow<Boolean> = ambientLightController.isTemporarilyBrightForInteraction
@@ -213,7 +231,9 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 SunriseAlarmReceiver.ACTION_TRIGGER_SUNRISE_LED -> {
                     val lead = intent.getIntExtra(SunriseAlarmReceiver.EXTRA_LEAD_MINUTES, 10)
-                    startSunriseLedRamp(lead)
+                    val alarmMs = intent.getLongExtra(SunriseAlarmReceiver.EXTRA_ALARM_TIME_MS, 0L)
+                        .takeIf { it > 0L }
+                    startSunriseLedRamp(leadMinutes = lead, alarmTriggerMs = alarmMs)
                 }
             }
         }
@@ -308,6 +328,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                     if (alarmRepo.isAlarmTriggeringNow()) {
                         ambientLightController.wakeOnAlarm()
                     }
+                    checkAndTriggerSunriseIfWithinWindow()
                 }
                 if (counter % 20 == 0) {
                     attemptAutoReconnectBleIfNeeded()
@@ -399,10 +420,12 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         val recordAudio = musicLightReactor.hasAudioPermission()
         val exactAlarm = alarmRepo.canScheduleExactAlarms()
         val ignoringBattery = DockMonitorService.isIgnoringBatteryOptimizations(appContext)
+        val fullScreenIntent = DockMonitorService.canUseFullScreenIntent(appContext)
 
         _permissionSnapshot.value = PermissionStatusSnapshot(
             hasPostNotifications = postNotif,
             hasOverlayPermission = overlay,
+            hasFullScreenIntentPermission = fullScreenIntent,
             isDreamServiceEnabled = dreamEnabled,
             hasNotificationListenerAccess = notifListener,
             hasCoarseLocation = coarseLoc,
@@ -515,6 +538,15 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startOtaDownloadAndInstall(remote: RemoteVersionInfo) {
+        viewModelScope.launch { otaRepo.downloadAndInstall(remote) }
+    }
+
+    fun downloadAndInstallFromBanner(remote: RemoteVersionInfo) {
+        if (!otaRepo.canInstallUnknownApps()) {
+            AppDiagnosticLogger.logInfo("OTA", "Falta permiso de instalar apps desconocidas; abriendo ajuste.")
+            otaRepo.openInstallUnknownAppsSettings()
+            return
+        }
         viewModelScope.launch { otaRepo.downloadAndInstall(remote) }
     }
 
@@ -743,6 +775,26 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { err ->
                     AppDiagnosticLogger.logError("Activación automática", "No se pudo abrir permiso de superposición", err)
                 }
+        }
+    }
+
+    fun openFullScreenIntentSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                Uri.parse("package:${appContext.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val started = runCatching {
+                appContext.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (!started) {
+                openAppDetailsSettings()
+            }
+        } else {
+            openAppDetailsSettings()
         }
     }
 
@@ -1270,6 +1322,8 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     fun stopLedEffect() {
         ledEffectJob?.cancel()
         ledEffectJob = null
+        sunriseRampJob?.cancel()
+        sunriseRampJob = null
         musicLightReactor.stop()
         bleController.setHighConnectionPriority(false)
         _activeLedEffect.value = LedEffectType.NONE
@@ -1307,9 +1361,29 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         bleController.markPowerOffStateLocally()
     }
 
-    private fun startSunriseLedRamp(leadMinutes: Int) {
+    private fun checkAndTriggerSunriseIfWithinWindow() {
+        val s = settings.value
+        val alarm = _nextAlarm.value
+        val triggerMs = alarm.triggerTimeMillis
+        if (!s.sunriseAlarmEnabled || s.skippedBle || !alarm.isEnabled || triggerMs == null) return
+        if (lastSunriseAlarmTriggerMs == triggerMs || sunriseRampJob?.isActive == true) return
+
+        val nowMs = System.currentTimeMillis()
+        val effectiveLeadMin = s.sunriseLeadMinutes.coerceIn(0, 20).let { if (it == 0) 3 else it }
+        val windowStartMs = triggerMs - effectiveLeadMin * 60_000L
+        if (nowMs in windowStartMs..(triggerMs + 30_000L)) {
+            lastSunriseAlarmTriggerMs = triggerMs
+            AppDiagnosticLogger.logInfo("Amanecer", "Dentro de ventana previa a la alarma; iniciando amanecer proporcional.")
+            startSunriseLedRamp(leadMinutes = s.sunriseLeadMinutes, alarmTriggerMs = triggerMs)
+        }
+    }
+
+    private fun startSunriseLedRamp(leadMinutes: Int, alarmTriggerMs: Long? = _nextAlarm.value.triggerTimeMillis) {
         val s = settings.value
         if (!s.sunriseAlarmEnabled || s.skippedBle) return
+        if (alarmTriggerMs != null) {
+            lastSunriseAlarmTriggerMs = alarmTriggerMs
+        }
         sunriseRampJob?.cancel()
         sunriseRampJob = viewModelScope.launch {
             if (bleController.connectionState.value != BleConnectionState.CONNECTED) {
@@ -1327,32 +1401,52 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            stopLedEffect()
+            ledEffectJob?.cancel()
+            ledEffectJob = null
+            musicLightReactor.stop()
+            _activeLedEffect.value = LedEffectType.SUNRISE
+            bleController.setHighConnectionPriority(true)
             bleController.sendPower(true)
             delay(60L)
 
-            val rampDurationSec = (leadMinutes.coerceIn(1, 20) * 60).coerceAtMost(900)
-            val steps = 60
-            val stepMs = ((rampDurationSec * 1_000L) / steps).coerceAtLeast(500L)
-            val targetBri = s.ledBrightness.coerceIn(0.25f, 1f)
+            val (startProgress, remainingMs) = computeSunriseProgressAndRemainingMs(
+                nowMs = System.currentTimeMillis(),
+                alarmTriggerMs = alarmTriggerMs,
+                leadMinutes = leadMinutes
+            )
+            val steps = 72
+            val stepMs = (remainingMs / steps).coerceIn(450L, 10_000L)
+            val targetBri = maxOf(s.ledBrightness, 0.90f).coerceIn(0.35f, 1f)
             val cal = s.ledCalibration
+            val startWallMs = System.currentTimeMillis()
+            val endWallMs = startWallMs + remainingMs
 
             for (i in 0..steps) {
-                if (!isActive) break
-                val p = i.toFloat() / steps.toFloat()
-                val sunriseColor = if (p < 0.5f) {
-                    lerpArgb(0xFFB71C1C.toInt(), 0xFFFF9838.toInt(), p * 2f)
+                if (!isActive || _activeLedEffect.value != LedEffectType.SUNRISE) break
+                val timeFrac = if (endWallMs > startWallMs) {
+                    ((System.currentTimeMillis() - startWallMs).toFloat() / (endWallMs - startWallMs).toFloat()).coerceIn(0f, 1f)
                 } else {
-                    lerpArgb(0xFFFF9838.toInt(), 0xFFFFE6C2.toInt(), (p - 0.5f) * 2f)
+                    i.toFloat() / steps.toFloat()
                 }
-                val bri = (0.06f + (targetBri - 0.06f) * p).coerceIn(0.05f, 1f)
+                val p = (startProgress + (1f - startProgress) * timeFrac).coerceIn(0f, 1f)
+                val sunriseColor = when {
+                    p < 0.35f -> lerpArgb(0xFFB71C1C.toInt(), 0xFFFF6D2D.toInt(), p / 0.35f)
+                    p < 0.72f -> lerpArgb(0xFFFF6D2D.toInt(), 0xFFFF9838.toInt(), (p - 0.35f) / 0.37f)
+                    else -> lerpArgb(0xFFFF9838.toInt(), 0xFFFFE6C2.toInt(), (p - 0.72f) / 0.28f)
+                }
+                val bri = (0.05f + (targetBri - 0.05f) * p).coerceIn(0.05f, 1f)
                 bleController.sendColor(
                     colorArgb = sunriseColor,
                     brightness = bri,
                     calibration = cal,
                     isContinuousUpdate = true
                 )
+                if (p >= 0.999f) break
                 delay(stepMs)
+            }
+            bleController.setHighConnectionPriority(false)
+            if (_activeLedEffect.value == LedEffectType.SUNRISE) {
+                _activeLedEffect.value = LedEffectType.NONE
             }
         }
     }
