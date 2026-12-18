@@ -376,6 +376,10 @@ fun NightstandShell(
                 music = music,
                 musicAccent = islandMusicAccent,
                 batteryStatus = batteryStatus,
+                onPreviousTrack = onPreviousTrack,
+                onTogglePlayPause = onToggleMusicPlayPause,
+                onNextTrack = onNextTrack,
+                onUserInteraction = onUserInteraction,
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
             )
         }

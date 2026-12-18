@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.ui.unit.IntOffset
 import com.example.data.LyricsRepository
+import com.example.data.analyzeAudioBlockForBeat
 import com.example.data.calibrateAndScaleRgb
 import com.example.data.computeAudioBlockEnergy
 import com.example.model.BurnInMode
@@ -145,9 +146,18 @@ class BuroLogicTest {
         val bassSine = ShortArray(512) { idx ->
             (sin(2.0 * PI * 90.0 * idx / 16_000.0) * 14_000.0).toInt().toShort()
         }
-        val (activeBass, activeFull) = computeAudioBlockEnergy(bassSine, bassSine.size)
-        assertTrue(activeBass > 0.35f)
-        assertTrue(activeFull > 0.35f)
+        val activeBass = analyzeAudioBlockForBeat(bassSine, bassSine.size)
+        assertTrue(activeBass.subBassEnergy > 0.35f)
+        assertTrue(activeBass.fullEnergy > 0.35f)
+        assertTrue(activeBass.subBassEnergy > activeBass.midVoiceEnergy)
+
+        // Simula habla/voz en banda media (~650 Hz): debe quedar rechazada frente a graves reales
+        val voiceSine = ShortArray(512) { idx ->
+            (sin(2.0 * PI * 650.0 * idx / 16_000.0) * 14_000.0).toInt().toShort()
+        }
+        val voiceMetrics = analyzeAudioBlockForBeat(voiceSine, voiceSine.size)
+        assertTrue(voiceMetrics.midVoiceEnergy > voiceMetrics.subBassEnergy * 2.0f)
+        assertTrue(voiceMetrics.subBassEnergy < activeBass.subBassEnergy * 0.45f)
     }
 
     @Test

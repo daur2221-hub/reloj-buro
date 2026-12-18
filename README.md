@@ -1,15 +1,19 @@
 # Buró — Reloj Nocturno AMOLED
 
-**Buró** es una aplicación Android nativa en Kotlin y Jetpack Compose pensada para reutilizar un teléfono AMOLED como reloj nocturno de cabecera (standby/nightstand) en horizontal mientras carga, acompañada de control Bluetooth Low Energy (BLE) para tiras LED compatibles con el protocolo MohuanLED (`BJ_LED_M`).
+**Buró** es una aplicación Android nativa en Kotlin y Jetpack Compose diseñada para las necesidades reales de David al usar un teléfono AMOLED en horizontal como reloj nocturno de cabecera mientras carga, junto con el control directo Bluetooth Low Energy (BLE) de su tira LED (`BJ_LED_M`).
 
-## Características principales
+Su flujo se inspiró en Nightstand para construir desde cero un producto propio y práctico adaptado a sus necesidades diarias —no como una app recreativa—, y cualquier persona es bienvenida a usarla, adaptarla o modificarla según lo que necesite.
 
-- **Reloj adaptativo y cielo en vivo:** Fondo dinámico según la hora del día con reloj personalizable (fecha, próxima alarma, clima mini, batería y tamaño).
-- **Modo Duo (hora fija + tarjetas deslizables):** Hora centrada a la izquierda y tarjetas verticales intercambiables a la derecha para Clima, Música, Alarma, Luces LED, Dormir y Temporizador general.
-- **Protección AMOLED y modo noche rojo:** Desplazamiento sutil de píxeles cada minuto, malla ajedrez anti-quemadura activada tras inactividad configurable (3, 5 o 10 min) en cualquier modo y filtro rojo nocturno automático basado en el sensor de luz ambiental.
-- **Música del sistema y letras sincronizadas:** Lee la sesión multimedia activa (`MediaSessionManager`), extrae acentos de la carátula, controla el volumen multimedia del sistema y muestra letras estilo historia sincronizadas mediante LRCLIB.
-- **Tira LED BLE (`BJ_LED_M` / `0000EE01`):** Envío continuo sin espera de confirmación (`WRITE_NR`), calibración gamma/RGB, rueda de color flotante, efectos fluidos (respiración, degradado, arcoíris, atardecer/amanecer graduales y ciclo alternado), modo Cine tenue (rojo/ámbar 10–20%) y ritmo al beat con audio real.
-- **Activación automática:** Servicio en primer plano + `DreamService` con revisión periódica para abrir en modo buró al cargar en horizontal (bloqueado y desbloqueado) y cerrar al desconectar el cargador.
+## Qué hace hoy (v0.1.7)
+
+- **Reloj personalizable y cielo dinámico:** Fondo vivo según la hora del día y reloj configurable en tipografía, grosor, tamaño, color, etiqueta personalizada, fecha, próxima alarma, clima mini y batería.
+- **Modo Duo:** Hora grande a la izquierda y tarjetas verticales deslizables a la derecha para Clima, Música, Alarma, Luces LED, Dormir y Temporizador general.
+- **Píldora superior sin solapes y controles rápidos:** Franja superior dedicada que nunca se encima con las tarjetas ni botones; muestra el temporizador activo, la música real o la carga, y al tocar la píldora de música abre los controles básicos (atrás, reproducir/pausar y siguiente).
+- **Música del sistema y letras sin recortes:** Lee la sesión multimedia (`MediaSessionManager`), extrae acentos de la carátula, ajusta el volumen multimedia del sistema y muestra letras sincronizadas mediante LRCLIB estilo historia con ajuste automático de altura para que no se corten abajo.
+- **Protección AMOLED y modo noche rojo:** Desplazamiento sutil de píxeles por minuto, malla ajedrez anti-quemadura tras inactividad configurable (3, 5 o 10 min) en cualquier modo y filtro rojo nocturno automático según el sensor de luz ambiental.
+- **Tira LED BLE (`BJ_LED_M` / `0000EE01`):** Envío continuo sin espera (`WRITE_NR`), calibración gamma/RGB, rueda de color flotante, efectos suaves (respiración, degradado, arcoíris, atardecer/amanecer graduales y ciclo alternado) y modo Cine tenue (rojo o ámbar de 10% a 20%).
+- **Modo música rítmico tipo juego musical:** Captura real con preferencia por `Visualizer(0)` y ruta automática por micrófono (`AudioRecord`), separando sub-graves y golpes rítmicos de la voz o ruido ambiente, con transiciones de color armónicas al beat en estilo **Tranquilo** y **Fiesta**.
+- **Activación automática:** Servicio en primer plano y `DreamService` que abren directo en modo buró al conectarse el cargador en horizontal (con pantalla bloqueada o desbloqueada) y cierran al desconectarlo.
 
 ## Requisitos y compilación
 
@@ -40,9 +44,9 @@ Formato de `version.json`:
 
 ```json
 {
-  "versionName": "0.1.6",
-  "versionCode": 7,
-  "apkUrl": "https://github.com/daur2221-hub/reloj-buro/releases/download/v0.1.6/reloj-buro-0.1.6-debug.apk"
+  "versionName": "0.1.7",
+  "versionCode": 8,
+  "apkUrl": "https://github.com/daur2221-hub/reloj-buro/releases/download/v0.1.7/reloj-buro-0.1.7-debug.apk"
 }
 ```
 

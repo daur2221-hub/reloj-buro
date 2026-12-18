@@ -159,7 +159,7 @@ fun LightsScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 52.dp, end = 24.dp, top = 18.dp, bottom = 24.dp)
+            .padding(start = 52.dp, end = 24.dp, top = 50.dp, bottom = 24.dp)
     ) {
         val isWide = maxWidth >= 560.dp
         if (isWide) {

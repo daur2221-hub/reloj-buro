@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -185,7 +186,7 @@ fun DuoScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 32.dp, end = 18.dp, top = 26.dp, bottom = 24.dp)
+            .padding(start = 32.dp, end = 18.dp, top = 50.dp, bottom = 24.dp)
     ) {
         val isWide = maxWidth >= 500.dp
         val duoTimeSp = (104f * clockSize.scaleFactor * monoScale).coerceIn(72f, 122f).sp
@@ -285,7 +286,7 @@ fun DuoScreen(
                 Row(
                     modifier = Modifier
                         .weight(1.0f)
-                        .fillMaxHeight(0.86f),
+                        .fillMaxHeight(0.95f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -302,7 +303,7 @@ fun DuoScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(18.dp)
+                                .padding(16.dp)
                         ) {
                             DuoCardBody(
                                 activeCard = cards[pageIdx],
@@ -640,7 +641,7 @@ private fun DuoCardBody(
 
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 // Header: clickable art + title/artist opens active player
                 Row(
@@ -651,7 +652,7 @@ private fun DuoCardBody(
                     val bmp = music.albumArt
                     Box(
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(46.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(BuroSurfaceElevated)
                             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
@@ -726,10 +727,11 @@ private fun DuoCardBody(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .heightIn(min = 104.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(duoLyricsBg)
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                         .clickable(onClick = onOpenMusicApp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -813,7 +815,7 @@ private fun DuoCardBody(
                         onClick = onToggleMusicPlayPause,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(50.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(musicAccent.copy(alpha = 0.22f))
                             .border(1.dp, musicAccent.copy(alpha = 0.55f), CircleShape)

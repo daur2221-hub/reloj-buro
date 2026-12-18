@@ -23,7 +23,8 @@ import kotlin.math.sqrt
 
 /**
  * Extrae una paleta determinista de 2-3 colores armónicos de la carátula o de los colores elegidos.
- * Nunca genera colores arcoíris aleatorios.
+ * Garantiza separación angular mínima entre tonos para que cada golpe del ritmo se distinga
+ * claramente (sin colores aleatorios ni tonos apagados).
  */
 fun deriveBeatPalette(
     albumArt: Bitmap?,
@@ -32,11 +33,17 @@ fun deriveBeatPalette(
     secondaryColorArgb: Int
 ): List<Int> {
     if (paletteMode == MusicLightPalette.WARM) {
-        return listOf(0xFFFF9838.toInt(), 0xFFFF6E40.toInt(), 0xFFFFC168.toInt())
+        return listOf(0xFFFF9124.toInt(), 0xFFFF4D2E.toInt(), 0xFFFFC857.toInt())
     }
     if (paletteMode == MusicLightPalette.CUSTOM || albumArt == null || albumArt.width <= 0 || albumArt.height <= 0) {
-        val mid = blendArgb(primaryColorArgb, secondaryColorArgb, 0.5f)
-        return listOf(primaryColorArgb, secondaryColorArgb, mid).distinct()
+        val primary = boostLedColor(primaryColorArgb, minSat = 0.65f, minBri = 0.90f)
+        val secondary = boostLedColor(secondaryColorArgb, minSat = 0.65f, minBri = 0.90f)
+        val accentShift = if (hueDistanceDeg(primary, secondary) >= 40f) {
+            shiftHueColor(primary, 155f, minSat = 0.78f, minBri = 1.0f)
+        } else {
+            shiftHueColor(primary, 120f, minSat = 0.80f, minBri = 1.0f)
+        }
+        return listOf(primary, secondary, accentShift).distinct()
     }
 
     return runCatching {
@@ -54,13 +61,13 @@ fun deriveBeatPalette(
                     Color.colorToHSV(pixel, hsv)
                     val sat = hsv[1]
                     val valBri = hsv[2]
-                    if (sat >= 0.22f && valBri in 0.20f..0.96f) {
-                        val bucket = ((hsv[0] / 36f).toInt()).coerceIn(0, 9)
-                        val score = sat * 1.4f + valBri * 0.5f
+                    if (sat >= 0.24f && valBri in 0.22f..0.98f) {
+                        val bucket = ((hsv[0] / 30f).toInt()).coerceIn(0, 11)
+                        val score = sat * 1.55f + valBri * 0.45f
                         val prev = buckets[bucket]
                         if (prev == null || score > prev.second) {
-                            hsv[1] = hsv[1].coerceIn(0.45f, 0.92f)
-                            hsv[2] = hsv[2].coerceIn(0.72f, 1.0f)
+                            hsv[1] = hsv[1].coerceIn(0.66f, 0.96f)
+                            hsv[2] = hsv[2].coerceIn(0.86f, 1.0f)
                             buckets[bucket] = Color.HSVToColor(hsv) to score
                         }
                     }
@@ -70,22 +77,72 @@ fun deriveBeatPalette(
             y += stepY
         }
 
-        val sorted = buckets.values
-            .sortedByDescending { it.second }
-            .map { it.first }
-            .take(3)
+        val ranked = buckets.values.sortedByDescending { it.second }.map { it.first }
+        val distinctHarmonic = mutableListOf<Int>()
+        for (candidate in ranked) {
+            if (distinctHarmonic.none { existing -> hueDistanceDeg(existing, candidate) < 42f }) {
+                distinctHarmonic += candidate
+                if (distinctHarmonic.size >= 3) break
+            }
+        }
 
-        if (sorted.isEmpty()) {
-            listOf(primaryColorArgb, secondaryColorArgb)
-        } else if (sorted.size == 1) {
-            val sole = sorted.first()
-            listOf(sole, blendArgb(sole, 0xFFFFB74D.toInt(), 0.38f))
-        } else {
-            sorted
+        when (distinctHarmonic.size) {
+            0 -> {
+                val p = boostLedColor(primaryColorArgb, minSat = 0.72f, minBri = 0.94f)
+                val s = boostLedColor(secondaryColorArgb, minSat = 0.72f, minBri = 0.94f)
+                val c = shiftHueColor(p, 145f, minSat = 0.80f, minBri = 1.0f)
+                listOf(p, s, c).distinct()
+            }
+            1 -> {
+                val sole = distinctHarmonic.first()
+                val splitCompA = shiftHueColor(sole, 135f, minSat = 0.80f, minBri = 1.0f)
+                val splitCompB = shiftHueColor(sole, -125f, minSat = 0.76f, minBri = 0.96f)
+                listOf(sole, splitCompA, splitCompB).distinct()
+            }
+            2 -> {
+                val first = distinctHarmonic[0]
+                val second = distinctHarmonic[1]
+                val third = shiftHueColor(first, 150f, minSat = 0.78f, minBri = 1.0f)
+                if (hueDistanceDeg(second, third) >= 35f && hueDistanceDeg(first, third) >= 35f) {
+                    listOf(first, second, third)
+                } else {
+                    distinctHarmonic
+                }
+            }
+            else -> distinctHarmonic
         }
     }.getOrElse {
-        listOf(primaryColorArgb, secondaryColorArgb)
+        listOf(
+            boostLedColor(primaryColorArgb, minSat = 0.70f, minBri = 0.92f),
+            boostLedColor(secondaryColorArgb, minSat = 0.70f, minBri = 0.92f)
+        )
     }
+}
+
+private fun hueDistanceDeg(colorA: Int, colorB: Int): Float {
+    val hsvA = FloatArray(3)
+    val hsvB = FloatArray(3)
+    Color.colorToHSV(colorA, hsvA)
+    Color.colorToHSV(colorB, hsvB)
+    val diff = abs(hsvA[0] - hsvB[0])
+    return minOf(diff, 360f - diff)
+}
+
+private fun boostLedColor(colorArgb: Int, minSat: Float, minBri: Float): Int {
+    val hsv = FloatArray(3)
+    Color.colorToHSV(colorArgb, hsv)
+    hsv[1] = if (hsv[1] < 0.08f) hsv[1] else maxOf(hsv[1], minSat).coerceIn(0f, 0.96f)
+    hsv[2] = maxOf(hsv[2], minBri).coerceIn(0f, 1.0f)
+    return Color.HSVToColor(hsv)
+}
+
+private fun shiftHueColor(colorArgb: Int, deltaDeg: Float, minSat: Float, minBri: Float): Int {
+    val hsv = FloatArray(3)
+    Color.colorToHSV(colorArgb, hsv)
+    hsv[0] = ((hsv[0] + deltaDeg) % 360f + 360f) % 360f
+    hsv[1] = maxOf(hsv[1], minSat).coerceIn(0.65f, 0.96f)
+    hsv[2] = maxOf(hsv[2], minBri).coerceIn(0.84f, 1.0f)
+    return Color.HSVToColor(hsv)
 }
 
 private fun blendArgb(a: Int, b: Int, t: Float): Int {
@@ -96,39 +153,86 @@ private fun blendArgb(a: Int, b: Int, t: Float): Int {
     return (0xFF shl 24) or ((r and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (bl and 0xFF)
 }
 
+data class AudioBeatMetrics(
+    val subBassEnergy: Float,
+    val midVoiceEnergy: Float,
+    val fullEnergy: Float
+)
+
 /**
- * Extrae energía de graves (~60–240 Hz) y energía RMS general de un bloque PCM 16-bit mono.
+ * Analiza un bloque PCM 16-bit mono (16 kHz) separando:
+ * - Sub-graves de bombo/bajo (~45–140 Hz) mediante pasa-bajos doble de pendiente pronunciada.
+ * - Banda de voz y ruido ambiente (~220–2400 Hz) para rechazar habla y ruido de cuarto.
+ * - RMS general de señal completa.
  */
-fun computeAudioBlockEnergy(samples: ShortArray, count: Int): Pair<Float, Float> {
-    if (count <= 0) return 0.02f to 0.02f
+fun analyzeAudioBlockForBeat(samples: ShortArray, count: Int): AudioBeatMetrics {
+    if (count <= 0) return AudioBeatMetrics(0.01f, 0.01f, 0.01f)
     var dc = 0f
-    var lp1 = 0f
-    var lp2 = 0f
+    var subLp1 = 0f
+    var subLp2 = 0f
+    var rumbleLp = 0f
+
+    var prevX = 0f
+    var voiceHp1 = 0f
+    var prevVoiceHp1 = 0f
+    var voiceHp2 = 0f
+    var midLp = 0f
+
     var fullSqSum = 0.0
-    var bassSqSum = 0.0
+    var subBassSqSum = 0.0
+    var midVoiceSqSum = 0.0
 
     for (i in 0 until count) {
         val raw = samples[i] / 32768f
         dc = dc * 0.995f + raw * 0.005f
         val x = raw - dc
-        lp1 = lp1 * 0.85f + x * 0.15f
-        lp2 = lp2 * 0.85f + lp1 * 0.15f
+
+        // Sub-grave (~45–140 Hz a 16 kHz): corte doble para atenuar voz (>220 Hz)
+        subLp1 = subLp1 * 0.948f + x * 0.052f
+        subLp2 = subLp2 * 0.948f + subLp1 * 0.052f
+        rumbleLp = rumbleLp * 0.988f + subLp2 * 0.012f
+        val subKick = subLp2 - rumbleLp
+
+        // Banda media/voz (~280–2400 Hz): pasa-altos doble real + pasa-bajos (sin cancelación de fase)
+        voiceHp1 = 0.90f * (voiceHp1 + x - prevX)
+        prevX = x
+        voiceHp2 = 0.90f * (voiceHp2 + voiceHp1 - prevVoiceHp1)
+        prevVoiceHp1 = voiceHp1
+        midLp = midLp * 0.52f + voiceHp2 * 0.48f
+
         fullSqSum += (x * x).toDouble()
-        bassSqSum += (lp2 * lp2).toDouble()
+        subBassSqSum += (subKick * subKick).toDouble()
+        midVoiceSqSum += (midLp * midLp).toDouble()
     }
 
     val fullRms = sqrt(fullSqSum / count.toDouble()).toFloat()
-    val bassRms = sqrt(bassSqSum / count.toDouble()).toFloat()
-    val normalizedBass = (bassRms * 11f).coerceIn(0.02f, 1.0f)
-    val normalizedFull = (fullRms * 8f).coerceIn(0.02f, 1.0f)
-    return normalizedBass to normalizedFull
+    val subBassRms = sqrt(subBassSqSum / count.toDouble()).toFloat()
+    val midVoiceRms = sqrt(midVoiceSqSum / count.toDouble()).toFloat()
+
+    val subBassEnergy = (subBassRms * 14.0f).coerceIn(0.01f, 1.0f)
+    val midVoiceEnergy = (midVoiceRms * 9.5f).coerceIn(0.01f, 1.0f)
+    val fullEnergy = (fullRms * 8.0f).coerceIn(0.01f, 1.0f)
+    return AudioBeatMetrics(
+        subBassEnergy = subBassEnergy,
+        midVoiceEnergy = midVoiceEnergy,
+        fullEnergy = fullEnergy
+    )
+}
+
+/**
+ * Extrae energía de sub-graves (~45–140 Hz) y energía RMS general de un bloque PCM 16-bit mono.
+ */
+fun computeAudioBlockEnergy(samples: ShortArray, count: Int): Pair<Float, Float> {
+    val metrics = analyzeAudioBlockForBeat(samples, count)
+    return metrics.subBassEnergy to metrics.fullEnergy
 }
 
 /**
  * Reactor de música al beat (golpe/grave) para la tira LED:
  * 1. Intenta primero Visualizer(0) sobre el stream de salida del sistema.
  * 2. Si Visualizer(0) está bloqueado por ColorOS/vendor, cae automáticamente a captura real
- *    con micrófono (AudioRecord) escuchando el ambiente para detectar golpes y graves reales.
+ *    con micrófono (AudioRecord) escuchando el ambiente y filtrando sub-graves/golpes reales
+ *    mientras rechaza voz y ruido ambiente.
  * 3. Solo usa pulso simulado como respaldo si falta permiso RECORD_AUDIO o fallan ambas rutas.
  */
 class MusicLightReactor(private val context: Context) {
@@ -150,11 +254,17 @@ class MusicLightReactor(private val context: Context) {
     private var latestBassEnergy: Float? = null
 
     @Volatile
+    private var latestMidVoiceEnergy: Float? = null
+
+    @Volatile
     private var latestWaveformEnergy: Float? = null
 
-    private var rollingBassAvg = 0.12f
-    private var beatEnvelope = 0.35f
+    private var rollingBassAvg = 0.10f
+    private var shortBassFloor = 0.06f
+    private var noiseFloor = 0.04f
+    private var beatEnvelope = 0.30f
     private var lastBeatMs = 0L
+    private var beatCounter = 0
     private var paletteIndex = 0
     private var currentDisplayColor: Int? = null
     private var simulatedBeatAccumMs = 0L
@@ -349,9 +459,10 @@ class MusicLightReactor(private val context: Context) {
                             record.read(readShorts, 0, readShorts.size)
                         }.getOrDefault(-1)
                         if (readCount > 0) {
-                            val (bass, full) = computeAudioBlockEnergy(readShorts, readCount)
-                            latestBassEnergy = bass
-                            latestWaveformEnergy = full
+                            val metrics = analyzeAudioBlockForBeat(readShorts, readCount)
+                            latestBassEnergy = metrics.subBassEnergy
+                            latestMidVoiceEnergy = metrics.midVoiceEnergy
+                            latestWaveformEnergy = metrics.fullEnergy
                         } else if (readCount < 0) {
                             break
                         }
@@ -391,10 +502,14 @@ class MusicLightReactor(private val context: Context) {
         audioRecord = null
 
         latestBassEnergy = null
+        latestMidVoiceEnergy = null
         latestWaveformEnergy = null
-        rollingBassAvg = 0.12f
-        beatEnvelope = 0.35f
+        rollingBassAvg = 0.10f
+        shortBassFloor = 0.06f
+        noiseFloor = 0.04f
+        beatEnvelope = 0.30f
         lastBeatMs = 0L
+        beatCounter = 0
         currentDisplayColor = null
         runCatching {
             visualizer?.enabled = false
@@ -405,8 +520,37 @@ class MusicLightReactor(private val context: Context) {
     }
 
     /**
-     * Calcula el color y nivel del siguiente frame (~34–40 ms) siguiendo el beat dentro
-     * de [paletteColors] sin colores random.
+     * Evalúa si un frame contiene un golpe rítmico real (bombo/sub-grave) y no voz o ruido ambiente.
+     */
+    internal fun isMusicalBeatFrame(
+        subBass: Float,
+        midVoice: Float?,
+        style: MusicLightStyle,
+        sensitivity: Float,
+        nowMs: Long
+    ): Pair<Boolean, Boolean> {
+        val sens = sensitivity.coerceIn(0.5f, 1.6f)
+        val maxAllowedVoiceRatio = if (style == MusicLightStyle.PARTY) 1.08f else 0.96f
+        val isVoiceDominated = midVoice != null && midVoice > subBass * maxAllowedVoiceRatio
+
+        val thresholdFactor = (1.38f - (sens - 0.5f) * 0.24f).coerceIn(1.12f, 1.48f)
+        val minKickFloor = ((if (midVoice != null) 0.10f else 0.20f) / sens).coerceIn(0.06f, 0.36f)
+        val onsetGate = (0.028f / sens).coerceIn(0.014f, 0.060f)
+        val cooldownMs = if (style == MusicLightStyle.PARTY) 210L else 340L
+
+        val onsetDelta = subBass - shortBassFloor
+        val hit = !isVoiceDominated &&
+            subBass > rollingBassAvg * thresholdFactor &&
+            subBass > maxOf(minKickFloor, noiseFloor * 1.42f) &&
+            onsetDelta > onsetGate &&
+            (nowMs - lastBeatMs) >= cooldownMs
+        return hit to isVoiceDominated
+    }
+
+    /**
+     * Calcula el color y nivel del siguiente frame (~34–40 ms) siguiendo el beat rítmico
+     * dentro de [paletteColors], con contraste estilo Guitar Hero / Pump It Up en Fiesta
+     * y pulso suave cada 2 golpes en Tranquilo.
      */
     fun nextBeatFrame(
         isMusicPlaying: Boolean,
@@ -416,31 +560,58 @@ class MusicLightReactor(private val context: Context) {
         sensitivity: Float,
         tickIntervalMs: Long
     ): Pair<Int, Float> {
-        val safePalette = paletteColors.ifEmpty { listOf(0xFFFF9838.toInt()) }
+        val safePalette = paletteColors.ifEmpty { listOf(0xFFFF9124.toInt()) }
         val nowMs = System.currentTimeMillis()
         val sens = sensitivity.coerceIn(0.5f, 1.6f)
-        val realEnergy = latestBassEnergy ?: latestWaveformEnergy
+        val subBass = latestBassEnergy ?: latestWaveformEnergy
+        val midVoice = latestMidVoiceEnergy
 
-        if (_isRealAudioActive.value && realEnergy != null) {
-            rollingBassAvg = (rollingBassAvg * 0.90f + realEnergy * 0.10f).coerceAtLeast(0.03f)
-            val thresholdFactor = (1.30f - (sens - 0.5f) * 0.24f).coerceIn(1.04f, 1.44f)
-            val minEnergyGate = ((if (audioRecord != null) 0.055f else 0.18f) / sens).coerceIn(0.03f, 0.40f)
-            val cooldownMs = if (style == MusicLightStyle.PARTY) 160L else 290L
+        if (_isRealAudioActive.value && subBass != null) {
+            noiseFloor = if (subBass < noiseFloor) {
+                noiseFloor * 0.85f + subBass * 0.15f
+            } else {
+                (noiseFloor * 0.992f + subBass * 0.008f).coerceAtMost(0.28f)
+            }
+            rollingBassAvg = (rollingBassAvg * 0.92f + subBass * 0.08f).coerceAtLeast(0.03f)
 
-            val isBeatHit = realEnergy > rollingBassAvg * thresholdFactor &&
-                realEnergy > minEnergyGate &&
-                (nowMs - lastBeatMs) >= cooldownMs
+            val (isBeatHit, isVoiceDominated) = isMusicalBeatFrame(
+                subBass = subBass,
+                midVoice = midVoice,
+                style = style,
+                sensitivity = sens,
+                nowMs = nowMs
+            )
+            shortBassFloor = shortBassFloor * 0.72f + subBass * 0.28f
 
             if (isBeatHit) {
                 lastBeatMs = nowMs
-                beatEnvelope = (0.74f + 0.26f * sens).coerceIn(0.75f, 1.0f)
+                beatCounter++
+                beatEnvelope = if (style == MusicLightStyle.PARTY) {
+                    1.0f
+                } else {
+                    (0.74f + 0.14f * sens).coerceIn(0.74f, 0.90f)
+                }
                 if (safePalette.size > 1) {
-                    paletteIndex = (paletteIndex + 1) % safePalette.size
+                    val shouldAdvanceColor = if (style == MusicLightStyle.PARTY) {
+                        true
+                    } else {
+                        beatCounter % 2 == 0
+                    }
+                    if (shouldAdvanceColor) {
+                        paletteIndex = (paletteIndex + 1) % safePalette.size
+                    }
                 }
             } else {
-                val decay = if (style == MusicLightStyle.PARTY) 0.78f else 0.89f
-                val floor = if (style == MusicLightStyle.CHILL) 0.28f else 0.14f
-                beatEnvelope = maxOf(floor, beatEnvelope * decay)
+                val decay = if (style == MusicLightStyle.PARTY) 0.73f else 0.89f
+                val floor = if (style == MusicLightStyle.CHILL) 0.34f else 0.12f
+                val decayed = maxOf(floor, beatEnvelope * decay)
+                // Conserva vibración de intensidad en graves musicales reales, sin responder a voz/ruido
+                val bassTexture = if (!isVoiceDominated && subBass > noiseFloor * 1.28f) {
+                    (subBass * 0.62f).coerceIn(floor, 0.72f)
+                } else {
+                    floor
+                }
+                beatEnvelope = maxOf(decayed, bassTexture)
             }
         } else if (isMusicPlaying) {
             // Respaldo determinista solo cuando falta permiso o fallaron Visualizer y micrófono
@@ -448,13 +619,18 @@ class MusicLightReactor(private val context: Context) {
             val beatPeriodMs = if (style == MusicLightStyle.PARTY) 508L else 760L
             if (simulatedBeatAccumMs >= beatPeriodMs) {
                 simulatedBeatAccumMs = 0L
-                beatEnvelope = 0.92f
+                beatCounter++
+                beatEnvelope = if (style == MusicLightStyle.PARTY) 0.98f else 0.84f
                 if (safePalette.size > 1) {
-                    paletteIndex = (paletteIndex + 1) % safePalette.size
+                    val shouldAdvanceColor = style == MusicLightStyle.PARTY || (beatCounter % 2 == 0)
+                    if (shouldAdvanceColor) {
+                        paletteIndex = (paletteIndex + 1) % safePalette.size
+                    }
                 }
             } else {
-                val decay = if (style == MusicLightStyle.PARTY) 0.82f else 0.91f
-                beatEnvelope = maxOf(0.28f, beatEnvelope * decay)
+                val decay = if (style == MusicLightStyle.PARTY) 0.75f else 0.90f
+                val floor = if (style == MusicLightStyle.CHILL) 0.34f else 0.14f
+                beatEnvelope = maxOf(floor, beatEnvelope * decay)
             }
         } else {
             beatEnvelope = maxOf(0.22f, beatEnvelope * 0.92f)
@@ -462,11 +638,11 @@ class MusicLightReactor(private val context: Context) {
 
         val targetColor = safePalette[paletteIndex % safePalette.size]
         val prevColor = currentDisplayColor ?: targetColor
-        val colorLerpRate = if (style == MusicLightStyle.PARTY) 0.34f else 0.14f
+        val colorLerpRate = if (style == MusicLightStyle.PARTY) 0.78f else 0.16f
         val nextColor = blendArgb(prevColor, targetColor, colorLerpRate)
         currentDisplayColor = nextColor
 
-        val minFloor = if (style == MusicLightStyle.CHILL) 0.32f else 0.15f
+        val minFloor = if (style == MusicLightStyle.CHILL) 0.34f else 0.12f
         val level = (baseBrightness * (minFloor + (1f - minFloor) * beatEnvelope)).coerceIn(0.08f, 1f)
         return nextColor to level
     }

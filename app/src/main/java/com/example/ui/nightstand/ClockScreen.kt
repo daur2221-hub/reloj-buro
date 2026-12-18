@@ -119,7 +119,7 @@ fun ClockScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 20.dp)
+            .padding(start = 28.dp, end = 28.dp, top = 50.dp, bottom = 24.dp)
     ) {
         val baseTimeSp = if (maxWidth >= 520.dp) 132f else 90f
         val monoFactor = if (clockFontStyle == ClockFontStyle.JETBRAINS_MONO) 0.88f else 1f

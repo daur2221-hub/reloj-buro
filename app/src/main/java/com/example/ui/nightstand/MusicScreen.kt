@@ -107,7 +107,7 @@ fun MusicScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 52.dp, end = 28.dp, top = 26.dp, bottom = 22.dp)
+            .padding(start = 52.dp, end = 28.dp, top = 50.dp, bottom = 22.dp)
     ) {
         val isWide = maxWidth >= 500.dp
 
@@ -131,12 +131,12 @@ fun MusicScreen(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(0.94f)
+                        .fillMaxHeight(0.98f)
                         .clip(RoundedCornerShape(24.dp))
                         .background(playerCardBackdrop)
                         .border(1.dp, playerCardBorder, RoundedCornerShape(24.dp))
-                        .padding(horizontal = 22.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
@@ -207,8 +207,8 @@ fun MusicScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .heightIn(min = 96.dp)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                            .heightIn(min = 112.dp)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (showLyricsView) {
@@ -278,7 +278,7 @@ fun MusicScreen(
                             onClick = onPrevious,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(52.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.06f))
                                 .testTag("music_prev_button")
@@ -287,7 +287,7 @@ fun MusicScreen(
                                 imageVector = Icons.Rounded.SkipPrevious,
                                 contentDescription = "Anterior",
                                 tint = primaryText,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                         }
 
@@ -295,7 +295,7 @@ fun MusicScreen(
                             onClick = onTogglePlayPause,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(60.dp)
+                                .size(54.dp)
                                 .clip(CircleShape)
                                 .background(accent.copy(alpha = 0.24f))
                                 .border(1.dp, accent.copy(alpha = 0.6f), CircleShape)
@@ -305,7 +305,7 @@ fun MusicScreen(
                                 imageVector = if (music.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (music.isPlaying) "Pausar" else "Reproducir",
                                 tint = primaryText,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(30.dp)
                             )
                         }
 
@@ -313,7 +313,7 @@ fun MusicScreen(
                             onClick = onNext,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(52.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.06f))
                                 .testTag("music_next_button")
@@ -322,7 +322,7 @@ fun MusicScreen(
                                 imageVector = Icons.Rounded.SkipNext,
                                 contentDescription = "Siguiente",
                                 tint = primaryText,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }
@@ -373,7 +373,8 @@ fun MusicScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(104.dp)
+                        .weight(1f)
+                        .heightIn(min = 112.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(playerCardBackdrop)
                         .border(1.dp, playerCardBorder, RoundedCornerShape(16.dp))
