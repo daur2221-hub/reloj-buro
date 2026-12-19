@@ -269,22 +269,19 @@ private fun RiveMiniAlmaSurface(
     var lastAppliedWeather by remember { mutableIntStateOf(-1) }
     var lastAppliedState by remember { mutableIntStateOf(-1) }
 
-    // Mantiene la State Machine corriendo al volver a primer plano y la pausa al salir de pantalla.
+    // Reanuda suavemente al volver a primer plano sin duplicar el ON_PAUSE interno de RiveTextureView.
     DisposableEffect(lifecycleOwner, riveViewRef) {
         val view = riveViewRef
         val observer = LifecycleEventObserver { _, event ->
             if (view == null) return@LifecycleEventObserver
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> {
+            if (event == Lifecycle.Event.ON_RESUME) {
+                view.post {
+                    if (!view.isAttachedToWindow) return@post
                     runCatching { ensureMiniAlmaPlaying(view) }
                         .onFailure { err ->
                             onRuntimeError(err.localizedMessage ?: "No se pudo reanudar la animación")
                         }
                 }
-                Lifecycle.Event.ON_PAUSE -> {
-                    runCatching { view.pause() }
-                }
-                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -345,10 +342,10 @@ private fun RiveMiniAlmaSurface(
     AndroidView(
         modifier = modifier,
         factory = { viewContext ->
-            val view = RiveAnimationView(viewContext).apply {
-                isOpaque = false
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            }
+            // NO llamar setBackgroundColor ni setBackground en RiveAnimationView:
+            // hereda de TextureView y Android lanza UnsupportedOperationException.
+            // RiveTextureView ya configura isOpaque = false internamente.
+            val view = RiveAnimationView(viewContext)
             runCatching {
                 view.setRiveResource(
                     resId = rawResId,
@@ -356,15 +353,7 @@ private fun RiveMiniAlmaSurface(
                     stateMachineName = MiniAlmaRiveContract.STATE_MACHINE_NAME,
                     fit = Fit.CONTAIN,
                     alignment = RiveAlignment.CENTER,
-                    autoplay = true
-                )
-                // Arranca explícitamente la State Machine sin liquidar el estado inicial para que respire/balancee.
-                view.play(
-                    MiniAlmaRiveContract.STATE_MACHINE_NAME,
-                    Loop.AUTO,
-                    Direction.AUTO,
-                    true,
-                    false
+                    autoplay = false
                 )
                 view.setNumberState(
                     MiniAlmaRiveContract.STATE_MACHINE_NAME,
@@ -375,6 +364,15 @@ private fun RiveMiniAlmaSurface(
                     MiniAlmaRiveContract.STATE_MACHINE_NAME,
                     MiniAlmaRiveContract.INPUT_STATE_MODE,
                     uiState.stateModeValue.toFloat()
+                )
+                // Un solo arranque explícito de la State Machine con settleInitialState = false
+                // para evitar doble registro y mantener el balanceo/respiración continuo.
+                view.play(
+                    MiniAlmaRiveContract.STATE_MACHINE_NAME,
+                    Loop.AUTO,
+                    Direction.AUTO,
+                    true,
+                    false
                 )
                 lastAppliedWeather = uiState.weatherModeValue
                 lastAppliedState = uiState.stateModeValue
