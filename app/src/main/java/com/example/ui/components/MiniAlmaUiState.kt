@@ -17,8 +17,8 @@ object MiniAlmaRiveContract {
     /** Mezcla/blend objetivo entre estados en la máquina de estados. */
     const val BLEND_DURATION_MS = 150
 
-    /** Espera inicial para ocultar el logo de carga de Rive (~2 s) antes del fade-in suave. */
-    const val RIVE_SPLASH_HIDE_MS = 2_100L
+    /** Espera inicial para ocultar el logo de carga de Rive (~2.5 s) antes del fade-in suave. */
+    const val RIVE_SPLASH_HIDE_MS = 2_600L
 
     /** Duración del fade-in suave tras terminar la carga inicial de Rive. */
     const val REVEAL_FADE_MS = 320

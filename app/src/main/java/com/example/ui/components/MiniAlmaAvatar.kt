@@ -42,7 +42,7 @@ import kotlinx.coroutines.delay
  * Monta Mini Alma usando exclusivamente el archivo Rive `mini_alma.riv` (`res/raw/mini_alma.riv`).
  *
  * - Solo monta `RiveAnimationView` cuando `uiState.isRiveReady == true`.
- * - Mantiene la vista oculta con alpha 0 durante ~2.1 s al cargar para evitar el logo inicial de Rive,
+ * - Mantiene la vista oculta con alpha 0 durante ~2.6 s al cargar para evitar el logo inicial de Rive,
  *   y luego aparece con un fade-in suave sin parpadeos.
  * - Centra el artboard con `Fit.CONTAIN` y `RiveAlignment.CENTER` para que la luna nunca se corte.
  * - Envía etiquetas amables al encabezado y pie, sin nombres técnicos.
@@ -93,7 +93,7 @@ fun MiniAlmaAvatar(
         }
     }
 
-    // Espera ~2.1 s después de montar la vista para ocultar la carga/logo inicial de Rive.
+    // Espera ~2.6 s después de montar la vista para ocultar la carga/logo inicial de Rive.
     LaunchedEffect(isRiveViewMounted, rawResId) {
         if (isRiveViewMounted && !isRiveRevealed) {
             delay(MiniAlmaRiveContract.RIVE_SPLASH_HIDE_MS)
@@ -165,7 +165,7 @@ fun MiniAlmaAvatar(
             contentAlignment = Alignment.Center
         ) {
             if (uiState.isRiveReady && rawResId != 0 && localRuntimeError == null) {
-                // Mantiene la vista montada a alpha 0 durante ~2.1 s para que Rive cargue sin parpadeo.
+                // Mantiene la vista montada a alpha 0 durante ~2.6 s para que Rive cargue sin parpadeo.
                 RiveMiniAlmaSurface(
                     rawResId = rawResId,
                     uiState = uiState,

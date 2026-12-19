@@ -360,6 +360,6 @@ class BuroLogicTest {
         assertTrue(luminance(dayTop) > luminance(nightTop) + 0.2f)
         assertTrue(luminance(dayMid) > luminance(nightMid) + 0.28f)
         assertTrue(luminance(dayBottom) > luminance(nightBottom) + 0.4f)
-        assertEquals(2_100L, com.example.ui.components.MiniAlmaRiveContract.RIVE_SPLASH_HIDE_MS)
+        assertEquals(2_600L, com.example.ui.components.MiniAlmaRiveContract.RIVE_SPLASH_HIDE_MS)
     }
 }
