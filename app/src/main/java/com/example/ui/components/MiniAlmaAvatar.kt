@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,9 +32,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.rive.runtime.kotlin.RiveAnimationView
 import app.rive.runtime.kotlin.core.Alignment as RiveAlignment
+import app.rive.runtime.kotlin.core.Direction
 import app.rive.runtime.kotlin.core.Fit
+import app.rive.runtime.kotlin.core.Loop
 import app.rive.runtime.kotlin.core.Rive
 import com.example.model.AmbientLightMode
 import kotlinx.coroutines.delay
@@ -44,6 +50,8 @@ import kotlinx.coroutines.delay
  * - Solo monta `RiveAnimationView` cuando `uiState.isRiveReady == true`.
  * - Mantiene la vista oculta con alpha 0 durante ~2.6 s al cargar para evitar el logo inicial de Rive,
  *   y luego aparece con un fade-in suave sin parpadeos.
+ * - Mantiene la State Machine `MiniAlma` avanzando de forma continua mientras la tarjeta esté visible
+ *   (usando `Choreographer` nativo de Rive + observer de lifecycle y reactivación si se detiene).
  * - Centra el artboard con `Fit.CONTAIN` y `RiveAlignment.CENTER` para que la luna nunca se corte.
  * - Envía etiquetas amables al encabezado y pie, sin nombres técnicos.
  * - Al bailar, fuerza `weather_mode = 0` antes de `state_mode = 1` para limpiar lentes, sol o lluvia.
@@ -169,6 +177,7 @@ fun MiniAlmaAvatar(
                 RiveMiniAlmaSurface(
                     rawResId = rawResId,
                     uiState = uiState,
+                    isRevealed = isRiveRevealed,
                     onMounted = { isRiveViewMounted = true },
                     onRuntimeError = { reason ->
                         localRuntimeError = reason
@@ -232,17 +241,65 @@ fun MiniAlmaAvatar(
     }
 }
 
+private fun ensureMiniAlmaPlaying(view: RiveAnimationView) {
+    if (!view.isPlaying || !view.controller.isActive) {
+        view.play(
+            MiniAlmaRiveContract.STATE_MACHINE_NAME,
+            Loop.AUTO,
+            Direction.AUTO,
+            true,
+            false
+        )
+    }
+}
+
 @Composable
 private fun RiveMiniAlmaSurface(
     rawResId: Int,
     uiState: MiniAlmaUiState,
+    isRevealed: Boolean,
     onMounted: () -> Unit,
     onRuntimeError: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
     var riveViewRef by remember { mutableStateOf<RiveAnimationView?>(null) }
     var lastWakeSeq by remember { mutableIntStateOf(uiState.wakeTriggerSeq) }
     var lastDanceSeq by remember { mutableIntStateOf(uiState.danceTriggerSeq) }
+    var lastAppliedWeather by remember { mutableIntStateOf(-1) }
+    var lastAppliedState by remember { mutableIntStateOf(-1) }
+
+    // Mantiene la State Machine corriendo al volver a primer plano y la pausa al salir de pantalla.
+    DisposableEffect(lifecycleOwner, riveViewRef) {
+        val view = riveViewRef
+        val observer = LifecycleEventObserver { _, event ->
+            if (view == null) return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    runCatching { ensureMiniAlmaPlaying(view) }
+                        .onFailure { err ->
+                            onRuntimeError(err.localizedMessage ?: "No se pudo reanudar la animación")
+                        }
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    runCatching { view.pause() }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Al revelarse tras la carga inicial, asegura que el loop nativo siga avanzando (respirar/balancearse).
+    LaunchedEffect(isRevealed, riveViewRef) {
+        val view = riveViewRef ?: return@LaunchedEffect
+        if (isRevealed) {
+            runCatching { ensureMiniAlmaPlaying(view) }
+        }
+    }
 
     // Dispara `wake_trigger` una sola vez por incremento de secuencia.
     LaunchedEffect(uiState.wakeTriggerSeq, riveViewRef) {
@@ -250,6 +307,7 @@ private fun RiveMiniAlmaSurface(
         if (uiState.wakeTriggerSeq != lastWakeSeq) {
             lastWakeSeq = uiState.wakeTriggerSeq
             runCatching {
+                ensureMiniAlmaPlaying(view)
                 view.fireState(
                     MiniAlmaRiveContract.STATE_MACHINE_NAME,
                     MiniAlmaRiveContract.INPUT_WAKE_TRIGGER
@@ -272,6 +330,8 @@ private fun RiveMiniAlmaSurface(
                     MiniAlmaRiveContract.INPUT_WEATHER_MODE,
                     MiniAlmaWeatherMode.NEUTRO.riveValue.toFloat()
                 )
+                lastAppliedWeather = MiniAlmaWeatherMode.NEUTRO.riveValue
+                ensureMiniAlmaPlaying(view)
                 view.fireState(
                     MiniAlmaRiveContract.STATE_MACHINE_NAME,
                     MiniAlmaRiveContract.INPUT_DANCE_TRIGGER
@@ -285,7 +345,10 @@ private fun RiveMiniAlmaSurface(
     AndroidView(
         modifier = modifier,
         factory = { viewContext ->
-            val view = RiveAnimationView(viewContext)
+            val view = RiveAnimationView(viewContext).apply {
+                isOpaque = false
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            }
             runCatching {
                 view.setRiveResource(
                     resId = rawResId,
@@ -295,6 +358,14 @@ private fun RiveMiniAlmaSurface(
                     alignment = RiveAlignment.CENTER,
                     autoplay = true
                 )
+                // Arranca explícitamente la State Machine sin liquidar el estado inicial para que respire/balancee.
+                view.play(
+                    MiniAlmaRiveContract.STATE_MACHINE_NAME,
+                    Loop.AUTO,
+                    Direction.AUTO,
+                    true,
+                    false
+                )
                 view.setNumberState(
                     MiniAlmaRiveContract.STATE_MACHINE_NAME,
                     MiniAlmaRiveContract.INPUT_WEATHER_MODE,
@@ -305,6 +376,8 @@ private fun RiveMiniAlmaSurface(
                     MiniAlmaRiveContract.INPUT_STATE_MODE,
                     uiState.stateModeValue.toFloat()
                 )
+                lastAppliedWeather = uiState.weatherModeValue
+                lastAppliedState = uiState.stateModeValue
                 riveViewRef = view
                 onMounted()
             }.onFailure { err ->
@@ -314,17 +387,26 @@ private fun RiveMiniAlmaSurface(
         },
         update = { view ->
             runCatching {
-                // Actualiza clima primero (0 al bailar) para evitar props superpuestos.
-                view.setNumberState(
-                    MiniAlmaRiveContract.STATE_MACHINE_NAME,
-                    MiniAlmaRiveContract.INPUT_WEATHER_MODE,
-                    uiState.weatherModeValue.toFloat()
-                )
-                view.setNumberState(
-                    MiniAlmaRiveContract.STATE_MACHINE_NAME,
-                    MiniAlmaRiveContract.INPUT_STATE_MODE,
-                    uiState.stateModeValue.toFloat()
-                )
+                // Solo envía inputs si realmente cambiaron, evitando reiniciar o frenar el controlador.
+                if (lastAppliedWeather != uiState.weatherModeValue) {
+                    view.setNumberState(
+                        MiniAlmaRiveContract.STATE_MACHINE_NAME,
+                        MiniAlmaRiveContract.INPUT_WEATHER_MODE,
+                        uiState.weatherModeValue.toFloat()
+                    )
+                    lastAppliedWeather = uiState.weatherModeValue
+                }
+                if (lastAppliedState != uiState.stateModeValue) {
+                    view.setNumberState(
+                        MiniAlmaRiveContract.STATE_MACHINE_NAME,
+                        MiniAlmaRiveContract.INPUT_STATE_MODE,
+                        uiState.stateModeValue.toFloat()
+                    )
+                    lastAppliedState = uiState.stateModeValue
+                }
+                if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    ensureMiniAlmaPlaying(view)
+                }
             }.onFailure { err ->
                 onRuntimeError(err.localizedMessage ?: "Error actualizando animación")
             }
