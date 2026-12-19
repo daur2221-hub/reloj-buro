@@ -17,18 +17,29 @@ object MiniAlmaRiveContract {
     /** Mezcla/blend objetivo entre estados en la máquina de estados. */
     const val BLEND_DURATION_MS = 150
 
+    /** Espera inicial para ocultar el logo de carga de Rive (~2 s) antes del fade-in suave. */
+    const val RIVE_SPLASH_HIDE_MS = 2_100L
+
+    /** Duración del fade-in suave tras terminar la carga inicial de Rive. */
+    const val REVEAL_FADE_MS = 320
+
     /** Duración estimada del estado despertando (3) antes de volver a reposo (0). */
     const val WAKE_SEQUENCE_DURATION_MS = 2_800L
 }
 
 /**
  * Valores exactos para el input numérico `state_mode` (0..3).
+ * Las etiquetas son siempre amables para el usuario final (sin nombres técnicos).
  */
-enum class MiniAlmaStateMode(val riveValue: Int, val label: String) {
-    REPOSO(0, "Todo tranquilo"),
-    BAILANDO_DISCO(1, "Siguiendo el ritmo"),
-    DORMIDA(2, "Descansando contigo"),
-    DESPERTANDO(3, "¡Hora de despertar!");
+enum class MiniAlmaStateMode(
+    val riveValue: Int,
+    val badgeLabel: String,
+    val label: String
+) {
+    REPOSO(0, "En calma", "Todo tranquilo"),
+    BAILANDO_DISCO(1, "Bailando", "Siguiendo el ritmo"),
+    DORMIDA(2, "Durmiendo", "Descansando contigo"),
+    DESPERTANDO(3, "Despertando", "¡Hora de despertar!");
 
     companion object {
         fun fromRiveValue(value: Int): MiniAlmaStateMode =
@@ -43,12 +54,26 @@ enum class MiniAlmaStateMode(val riveValue: Int, val label: String) {
 enum class MiniAlmaWeatherMode(val riveValue: Int, val label: String) {
     NEUTRO(0, "Neutro"),
     DIA(1, "Día despejado"),
-    LLUVIA(2, "Lluvia");
+    LLUVIA(2, "Día lluvioso");
 
     companion object {
         fun fromRiveValue(value: Int): MiniAlmaWeatherMode =
             entries.firstOrNull { it.riveValue == value } ?: NEUTRO
     }
+}
+
+/**
+ * Opciones del modo de prueba (solo QA en Ajustes) para forzar estados/climas
+ * sin depender del reloj ni del clima real. Al salir de ajustes vuelve al estado real.
+ */
+enum class MiniAlmaQaOverride(val label: String) {
+    NONE("Estado real"),
+    REPOSO("Reposo"),
+    BAILANDO_DISCO("Bailando disco"),
+    DORMIDA("Dormida"),
+    DESPERTANDO("Despertando"),
+    LLUVIA("Lluvia"),
+    DIA("Día")
 }
 
 /**
@@ -59,6 +84,7 @@ enum class MiniAlmaWeatherMode(val riveValue: Int, val label: String) {
 data class MiniAlmaUiState(
     val stateMode: MiniAlmaStateMode = MiniAlmaStateMode.REPOSO,
     val weatherMode: MiniAlmaWeatherMode = MiniAlmaWeatherMode.NEUTRO,
+    val qaOverride: MiniAlmaQaOverride = MiniAlmaQaOverride.NONE,
     val isRiveReady: Boolean = false,
     val isAssetMissing: Boolean = false,
     val errorReason: String? = null,
@@ -66,15 +92,40 @@ data class MiniAlmaUiState(
     val danceTriggerSeq: Int = 0
 ) {
     val stateModeValue: Int get() = stateMode.riveValue
-    val weatherModeValue: Int get() = weatherMode.riveValue
 
+    /**
+     * Al bailar, el clima efectivo siempre se limpia (0 = neutro: sin lentes, sol ni lluvia).
+     */
+    val effectiveWeatherMode: MiniAlmaWeatherMode
+        get() = if (stateMode == MiniAlmaStateMode.BAILANDO_DISCO) {
+            MiniAlmaWeatherMode.NEUTRO
+        } else {
+            weatherMode
+        }
+
+    val weatherModeValue: Int get() = effectiveWeatherMode.riveValue
+    val isQaOverrideActive: Boolean get() = qaOverride != MiniAlmaQaOverride.NONE
+
+    /** Etiqueta corta y amable para el encabezado de la tarjeta. */
+    val badgeText: String
+        get() = when {
+            !isRiveReady -> "En pausa"
+            stateMode == MiniAlmaStateMode.BAILANDO_DISCO -> stateMode.badgeLabel
+            stateMode == MiniAlmaStateMode.DORMIDA -> stateMode.badgeLabel
+            stateMode == MiniAlmaStateMode.DESPERTANDO -> stateMode.badgeLabel
+            effectiveWeatherMode == MiniAlmaWeatherMode.LLUVIA -> "Lluvia"
+            effectiveWeatherMode == MiniAlmaWeatherMode.DIA -> "Día"
+            else -> stateMode.badgeLabel
+        }
+
+    /** Descripción amable para el pie de la tarjeta. */
     val statusText: String
         get() = when {
             stateMode == MiniAlmaStateMode.DORMIDA -> stateMode.label
             stateMode == MiniAlmaStateMode.DESPERTANDO -> stateMode.label
             stateMode == MiniAlmaStateMode.BAILANDO_DISCO -> stateMode.label
-            weatherMode == MiniAlmaWeatherMode.LLUVIA -> "Día lluvioso"
-            weatherMode == MiniAlmaWeatherMode.DIA -> "Día despejado"
+            effectiveWeatherMode == MiniAlmaWeatherMode.LLUVIA -> effectiveWeatherMode.label
+            effectiveWeatherMode == MiniAlmaWeatherMode.DIA -> effectiveWeatherMode.label
             else -> stateMode.label
         }
 }

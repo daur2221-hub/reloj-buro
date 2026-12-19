@@ -26,14 +26,24 @@ private data class SkyKeyframe(
 private val SkyKeyframes = listOf(
     SkyKeyframe(0, Color(0xFF020409), Color(0xFF050912), Color(0xFF09101D), 0.34f),     // Madrugada
     SkyKeyframe(270, Color(0xFF050814), Color(0xFF0D1426), Color(0xFF1A1F33), 0.25f),   // Pre-amanecer
-    SkyKeyframe(360, Color(0xFF101930), Color(0xFF47313D), Color(0xFFA65E42), 0.04f),   // Amanecer
-    SkyKeyframe(480, Color(0xFF132844), Color(0xFF214266), Color(0xFF3E6A8F), 0.0f),    // Mañana
-    SkyKeyframe(750, Color(0xFF18365A), Color(0xFF28537E), Color(0xFF4678A3), 0.0f),    // Mediodía
-    SkyKeyframe(990, Color(0xFF172B47), Color(0xFF31435E), Color(0xFF5D5352), 0.0f),    // Tarde
-    SkyKeyframe(1140, Color(0xFF111528), Color(0xFF4A2B38), Color(0xFF964C35), 0.06f),  // Atardecer
+    SkyKeyframe(360, Color(0xFF283A63), Color(0xFF7D535E), Color(0xFFD9875B), 0.03f),   // Amanecer
+    SkyKeyframe(480, Color(0xFF2A5E9E), Color(0xFF4984BD), Color(0xFF7FB3DE), 0.0f),    // Mañana
+    SkyKeyframe(750, Color(0xFF2E6FB8), Color(0xFF4F93D1), Color(0xFF88BDE6), 0.0f),    // Mediodía (12:30 - 13:30)
+    SkyKeyframe(990, Color(0xFF2F639E), Color(0xFF5683B5), Color(0xFFA68F7E), 0.0f),    // Tarde
+    SkyKeyframe(1140, Color(0xFF1E2645), Color(0xFF6B3B48), Color(0xFFBD6742), 0.06f),  // Atardecer
     SkyKeyframe(1260, Color(0xFF040711), Color(0xFF080E1C), Color(0xFF0F1629), 0.30f),  // Noche
     SkyKeyframe(1440, Color(0xFF020409), Color(0xFF050912), Color(0xFF09101D), 0.34f)   // Medianoche
 )
+
+internal fun sampleSkyColors(minuteOfDay: Int): Triple<Color, Color, Color> {
+    val clampedMin = minuteOfDay.coerceIn(0, 1439)
+    val idx = SkyKeyframes.indexOfLast { it.minute <= clampedMin }.coerceIn(0, SkyKeyframes.lastIndex - 1)
+    val a = SkyKeyframes[idx]
+    val b = SkyKeyframes[idx + 1]
+    val span = (b.minute - a.minute).coerceAtLeast(1)
+    val t = (clampedMin - a.minute).toFloat() / span.toFloat()
+    return Triple(lerp(a.top, b.top, t), lerp(a.mid, b.mid, t), lerp(a.bottom, b.bottom, t))
+}
 
 private data class StarPoint(val xFrac: Float, val yFrac: Float, val radiusDp: Float, val alphaScale: Float)
 
@@ -83,9 +93,7 @@ fun DynamicSkyBackground(
         val span = (b.minute - a.minute).coerceAtLeast(1)
         val t = (clampedMin - a.minute).toFloat() / span.toFloat()
 
-        var topColor = lerp(a.top, b.top, t)
-        var midColor = lerp(a.mid, b.mid, t)
-        var bottomColor = lerp(a.bottom, b.bottom, t)
+        var (topColor, midColor, bottomColor) = sampleSkyColors(clampedMin)
         var starAlpha = a.starOpacity + (b.starOpacity - a.starOpacity) * t
 
         // Night mode dims deeply and shifts palette toward gentle crimson for dark rooms

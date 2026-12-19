@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,14 +36,17 @@ import app.rive.runtime.kotlin.core.Alignment as RiveAlignment
 import app.rive.runtime.kotlin.core.Fit
 import app.rive.runtime.kotlin.core.Rive
 import com.example.model.AmbientLightMode
+import kotlinx.coroutines.delay
 
 /**
  * Monta Mini Alma usando exclusivamente el archivo Rive `mini_alma.riv` (`res/raw/mini_alma.riv`).
  *
- * Reglas estrictas:
  * - Solo monta `RiveAnimationView` cuando `uiState.isRiveReady == true`.
- * - Si falta el `.riv` o falla el runtime, muestra un fallback neutro sin props dibujados por código.
- * - No oculta ni altera la marca/splash del plan gratuito de Rive.
+ * - Mantiene la vista oculta con alpha 0 durante ~2.1 s al cargar para evitar el logo inicial de Rive,
+ *   y luego aparece con un fade-in suave sin parpadeos.
+ * - Centra el artboard con `Fit.CONTAIN` y `RiveAlignment.CENTER` para que la luna nunca se corte.
+ * - Envía etiquetas amables al encabezado y pie, sin nombres técnicos.
+ * - Al bailar, fuerza `weather_mode = 0` antes de `state_mode = 1` para limpiar lentes, sol o lluvia.
  */
 @Composable
 fun MiniAlmaAvatar(
@@ -52,7 +56,8 @@ fun MiniAlmaAvatar(
     secondaryText: Color,
     accent: Color,
     onRiveReadyChanged: (ready: Boolean, assetMissing: Boolean, errorReason: String?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showHeaderFooter: Boolean = true
 ) {
     val context = LocalContext.current
 
@@ -65,16 +70,14 @@ fun MiniAlmaAvatar(
     }
 
     var localRuntimeError by remember { mutableStateOf<String?>(null) }
+    var isRiveViewMounted by remember(rawResId) { mutableStateOf(false) }
+    var isRiveRevealed by remember(rawResId) { mutableStateOf(false) }
 
     // Inicializa el runtime nativo únicamente si `mini_alma.riv` existe en `res/raw/`.
     LaunchedEffect(rawResId) {
         if (rawResId == 0) {
             localRuntimeError = null
-            onRiveReadyChanged(
-                false,
-                true,
-                "Falta app/src/main/res/raw/mini_alma.riv"
-            )
+            onRiveReadyChanged(false, true, "Falta el archivo de animación")
             return@LaunchedEffect
         }
         val initResult = runCatching {
@@ -84,17 +87,35 @@ fun MiniAlmaAvatar(
             localRuntimeError = null
             onRiveReadyChanged(true, false, null)
         } else {
-            val message = initResult.exceptionOrNull()?.localizedMessage ?: "Error al iniciar Rive"
+            val message = initResult.exceptionOrNull()?.localizedMessage ?: "No se pudo iniciar la animación"
             localRuntimeError = message
             onRiveReadyChanged(false, false, message)
         }
     }
 
-    val containerAlpha = when (ambientMode) {
+    // Espera ~2.1 s después de montar la vista para ocultar la carga/logo inicial de Rive.
+    LaunchedEffect(isRiveViewMounted, rawResId) {
+        if (isRiveViewMounted && !isRiveRevealed) {
+            delay(MiniAlmaRiveContract.RIVE_SPLASH_HIDE_MS)
+            isRiveRevealed = true
+        }
+    }
+
+    val baseContainerAlpha = when (ambientMode) {
         AmbientLightMode.SLEEP -> 0.42f
         AmbientLightMode.NIGHT -> 0.72f
         AmbientLightMode.NORMAL -> 1.0f
     }
+    val riveVisibilityAlpha by animateFloatAsState(
+        targetValue = if (isRiveRevealed) baseContainerAlpha else 0f,
+        animationSpec = tween(durationMillis = MiniAlmaRiveContract.REVEAL_FADE_MS),
+        label = "mini_alma_reveal_alpha"
+    )
+    val loadingTextAlpha by animateFloatAsState(
+        targetValue = if (uiState.isRiveReady && !isRiveRevealed) 0.7f else 0f,
+        animationSpec = tween(durationMillis = MiniAlmaRiveContract.BLEND_DURATION_MS),
+        label = "mini_alma_loading_alpha"
+    )
     val statusTint by animateColorAsState(
         targetValue = if (ambientMode == AmbientLightMode.NIGHT) secondaryText else accent.copy(alpha = 0.90f),
         animationSpec = tween(durationMillis = MiniAlmaRiveContract.BLEND_DURATION_MS),
@@ -105,48 +126,71 @@ fun MiniAlmaAvatar(
         modifier = modifier
             .fillMaxSize()
             .testTag("duo_mini_alma_card"),
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "MINI ALMA",
-                style = MaterialTheme.typography.labelLarge,
-                letterSpacing = 1.sp,
-                color = statusTint
-            )
-            Text(
-                text = if (uiState.isRiveReady) uiState.stateMode.name.lowercase() else "esperando .riv",
-                style = MaterialTheme.typography.labelMedium,
-                color = secondaryText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        if (showHeaderFooter) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "MINI ALMA",
+                    style = MaterialTheme.typography.labelLarge,
+                    letterSpacing = 1.sp,
+                    color = statusTint
+                )
+                Text(
+                    text = when {
+                        uiState.isQaOverrideActive -> "Modo prueba"
+                        uiState.isRiveReady && !isRiveRevealed -> "Preparando…"
+                        else -> uiState.badgeText
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (uiState.isQaOverrideActive) accent else secondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .alpha(containerAlpha),
+                .padding(horizontal = 6.dp, vertical = 2.dp),
             contentAlignment = Alignment.Center
         ) {
             if (uiState.isRiveReady && rawResId != 0 && localRuntimeError == null) {
+                // Mantiene la vista montada a alpha 0 durante ~2.1 s para que Rive cargue sin parpadeo.
                 RiveMiniAlmaSurface(
                     rawResId = rawResId,
                     uiState = uiState,
+                    onMounted = { isRiveViewMounted = true },
                     onRuntimeError = { reason ->
                         localRuntimeError = reason
                         onRiveReadyChanged(false, false, reason)
                     },
                     modifier = Modifier
                         .fillMaxSize()
+                        .alpha(riveVisibilityAlpha)
                         .testTag("duo_mini_alma_rive_view")
                 )
+
+                if (loadingTextAlpha > 0.02f) {
+                    Text(
+                        text = "Preparando a Mini Alma…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = secondaryText,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .alpha(loadingTextAlpha)
+                            .testTag("duo_mini_alma_loading")
+                    )
+                }
             } else {
                 NeutralMiniAlmaFallback(
                     uiState = uiState,
@@ -159,28 +203,30 @@ fun MiniAlmaAvatar(
             }
         }
 
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = uiState.statusText,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
-                color = primaryText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!uiState.isRiveReady && uiState.errorReason != null) {
+        if (showHeaderFooter) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
-                    text = uiState.errorReason,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = secondaryText,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
+                    text = if (uiState.isRiveReady && !isRiveRevealed) "Un momento…" else uiState.statusText,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = primaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                if (!uiState.isRiveReady && uiState.errorReason != null) {
+                    Text(
+                        text = uiState.errorReason,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = secondaryText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
     }
@@ -190,6 +236,7 @@ fun MiniAlmaAvatar(
 private fun RiveMiniAlmaSurface(
     rawResId: Int,
     uiState: MiniAlmaUiState,
+    onMounted: () -> Unit,
     onRuntimeError: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -208,7 +255,7 @@ private fun RiveMiniAlmaSurface(
                     MiniAlmaRiveContract.INPUT_WAKE_TRIGGER
                 )
             }.onFailure { err ->
-                onRuntimeError(err.localizedMessage ?: "No se pudo disparar wake_trigger")
+                onRuntimeError(err.localizedMessage ?: "No se pudo disparar el despertar")
             }
         }
     }
@@ -219,12 +266,18 @@ private fun RiveMiniAlmaSurface(
         if (uiState.danceTriggerSeq != lastDanceSeq) {
             lastDanceSeq = uiState.danceTriggerSeq
             runCatching {
+                // Limpia clima (lentes, sol, lluvia) antes de entrar a bailar.
+                view.setNumberState(
+                    MiniAlmaRiveContract.STATE_MACHINE_NAME,
+                    MiniAlmaRiveContract.INPUT_WEATHER_MODE,
+                    MiniAlmaWeatherMode.NEUTRO.riveValue.toFloat()
+                )
                 view.fireState(
                     MiniAlmaRiveContract.STATE_MACHINE_NAME,
                     MiniAlmaRiveContract.INPUT_DANCE_TRIGGER
                 )
             }.onFailure { err ->
-                onRuntimeError(err.localizedMessage ?: "No se pudo disparar dance_trigger")
+                onRuntimeError(err.localizedMessage ?: "No se pudo iniciar el baile")
             }
         }
     }
@@ -239,7 +292,7 @@ private fun RiveMiniAlmaSurface(
                     artboardName = MiniAlmaRiveContract.ARTBOARD_NAME,
                     stateMachineName = MiniAlmaRiveContract.STATE_MACHINE_NAME,
                     fit = Fit.CONTAIN,
-                    alignment = RiveAlignment.BOTTOM_CENTER,
+                    alignment = RiveAlignment.CENTER,
                     autoplay = true
                 )
                 view.setNumberState(
@@ -253,14 +306,15 @@ private fun RiveMiniAlmaSurface(
                     uiState.stateModeValue.toFloat()
                 )
                 riveViewRef = view
+                onMounted()
             }.onFailure { err ->
-                onRuntimeError(err.localizedMessage ?: "Error cargando mini_alma.riv")
+                onRuntimeError(err.localizedMessage ?: "Error cargando animación de Mini Alma")
             }
             view
         },
         update = { view ->
             runCatching {
-                // Primero actualiza clima de forma directa para evitar slots superpuestos.
+                // Actualiza clima primero (0 al bailar) para evitar props superpuestos.
                 view.setNumberState(
                     MiniAlmaRiveContract.STATE_MACHINE_NAME,
                     MiniAlmaRiveContract.INPUT_WEATHER_MODE,
@@ -272,7 +326,7 @@ private fun RiveMiniAlmaSurface(
                     uiState.stateModeValue.toFloat()
                 )
             }.onFailure { err ->
-                onRuntimeError(err.localizedMessage ?: "Error actualizando inputs Rive")
+                onRuntimeError(err.localizedMessage ?: "Error actualizando animación")
             }
         },
         onRelease = { view ->
@@ -308,7 +362,7 @@ private fun NeutralMiniAlmaFallback(
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Estado ${uiState.stateModeValue} · Clima ${uiState.weatherModeValue}",
+                text = uiState.statusText,
                 style = MaterialTheme.typography.labelMedium,
                 color = secondaryText,
                 textAlign = TextAlign.Center

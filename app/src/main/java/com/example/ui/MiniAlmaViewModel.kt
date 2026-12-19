@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.model.AmbientLightMode
 import com.example.model.WeatherCondition
+import com.example.ui.components.MiniAlmaQaOverride
 import com.example.ui.components.MiniAlmaRiveContract
 import com.example.ui.components.MiniAlmaStateMode
 import com.example.ui.components.MiniAlmaUiState
@@ -18,17 +19,19 @@ import kotlinx.coroutines.launch
 
 /**
  * Mapeo directo de condiciones climáticas de la app a `weather_mode` (0..2).
+ * Evita mostrar "Día despejado" fuera de horario diurno aunque el dato de clima siga en caché.
  */
 fun resolveMiniAlmaWeatherMode(
     condition: WeatherCondition,
     minuteOfDay: Int
-): MiniAlmaWeatherMode = when (condition) {
-    WeatherCondition.RAIN, WeatherCondition.STORM -> MiniAlmaWeatherMode.LLUVIA
-    WeatherCondition.CLEAR_DAY -> MiniAlmaWeatherMode.DIA
-    WeatherCondition.PARTLY_CLOUDY -> {
-        if (minuteOfDay in 360..1139) MiniAlmaWeatherMode.DIA else MiniAlmaWeatherMode.NEUTRO
+): MiniAlmaWeatherMode {
+    val isDaylightHour = minuteOfDay in 360..1169
+    return when (condition) {
+        WeatherCondition.RAIN, WeatherCondition.STORM -> MiniAlmaWeatherMode.LLUVIA
+        WeatherCondition.CLEAR_DAY -> if (isDaylightHour) MiniAlmaWeatherMode.DIA else MiniAlmaWeatherMode.NEUTRO
+        WeatherCondition.PARTLY_CLOUDY -> if (isDaylightHour) MiniAlmaWeatherMode.DIA else MiniAlmaWeatherMode.NEUTRO
+        WeatherCondition.CLOUDY, WeatherCondition.CLEAR_NIGHT -> MiniAlmaWeatherMode.NEUTRO
     }
-    WeatherCondition.CLOUDY, WeatherCondition.CLEAR_NIGHT -> MiniAlmaWeatherMode.NEUTRO
 }
 
 /**
@@ -45,6 +48,14 @@ fun resolveMiniAlmaBaseState(
     else -> MiniAlmaStateMode.REPOSO
 }
 
+private data class RealAppSnapshot(
+    val ambientMode: AmbientLightMode,
+    val isMusicPlaying: Boolean,
+    val isAlarmWaking: Boolean,
+    val weatherCondition: WeatherCondition,
+    val minuteOfDay: Int
+)
+
 /**
  * ViewModel dedicado a coordinar el contrato Rive de Mini Alma sin acoplar lógica
  * de estados ni triggers al árbol de Composables.
@@ -57,6 +68,8 @@ class MiniAlmaViewModel : ViewModel() {
     private var wakeReturnJob: Job? = null
     private var lastAlarmWaking: Boolean = false
     private var lastMusicPlaying: Boolean = false
+    private var lastRealSnapshot: RealAppSnapshot? = null
+    private var savedWeatherBeforeDance: MiniAlmaWeatherMode? = null
 
     fun syncFromAppEvents(
         ambientMode: AmbientLightMode,
@@ -65,17 +78,33 @@ class MiniAlmaViewModel : ViewModel() {
         weatherCondition: WeatherCondition,
         minuteOfDay: Int
     ) {
-        val nextWeather = resolveMiniAlmaWeatherMode(weatherCondition, minuteOfDay)
+        lastRealSnapshot = RealAppSnapshot(
+            ambientMode = ambientMode,
+            isMusicPlaying = isMusicPlaying,
+            isAlarmWaking = isAlarmWaking,
+            weatherCondition = weatherCondition,
+            minuteOfDay = minuteOfDay
+        )
+
+        // Mientras el modo de prueba QA esté activo, los eventos reales no pisan el estado forzado.
+        if (_uiState.value.isQaOverrideActive) return
+
+        applyRealSnapshot(lastRealSnapshot!!)
+    }
+
+    private fun applyRealSnapshot(snapshot: RealAppSnapshot) {
+        val realWeather = resolveMiniAlmaWeatherMode(snapshot.weatherCondition, snapshot.minuteOfDay)
         val current = _uiState.value
 
         // Prioridad 1: transición dormida (2) -> wake_trigger -> despertando (3) -> reposo (0)
-        if (isAlarmWaking && !lastAlarmWaking) {
+        if (snapshot.isAlarmWaking && !lastAlarmWaking) {
             lastAlarmWaking = true
-            lastMusicPlaying = isMusicPlaying
+            lastMusicPlaying = snapshot.isMusicPlaying
+            savedWeatherBeforeDance = null
             _uiState.update { state ->
                 state.copy(
                     stateMode = MiniAlmaStateMode.DESPERTANDO,
-                    weatherMode = nextWeather,
+                    weatherMode = realWeather,
                     wakeTriggerSeq = state.wakeTriggerSeq + 1
                 )
             }
@@ -83,37 +112,43 @@ class MiniAlmaViewModel : ViewModel() {
             return
         }
 
-        if (!isAlarmWaking) {
+        if (!snapshot.isAlarmWaking) {
             lastAlarmWaking = false
         }
 
-        // Si sigue en curso la secuencia despertando por alarma activa, solo actualiza clima.
-        if (wakeReturnJob?.isActive == true && isAlarmWaking) {
-            if (current.weatherMode != nextWeather) {
-                _uiState.update { it.copy(weatherMode = nextWeather) }
-            }
-            return
-        }
-
-        // Si terminó la alarma y sigue dormido el temporizador de retorno, deja que termine hacia reposo.
-        if (wakeReturnJob?.isActive == true && current.stateMode == MiniAlmaStateMode.DESPERTANDO) {
-            if (current.weatherMode != nextWeather) {
-                _uiState.update { it.copy(weatherMode = nextWeather) }
+        // Si sigue en curso la secuencia despertando, solo actualiza clima real.
+        if (wakeReturnJob?.isActive == true &&
+            (snapshot.isAlarmWaking || current.stateMode == MiniAlmaStateMode.DESPERTANDO)
+        ) {
+            if (current.weatherMode != realWeather) {
+                _uiState.update { it.copy(weatherMode = realWeather) }
             }
             return
         }
 
         val nextState = resolveMiniAlmaBaseState(
-            ambientMode = ambientMode,
-            isMusicPlaying = isMusicPlaying,
-            isAlarmWaking = isAlarmWaking
+            ambientMode = snapshot.ambientMode,
+            isMusicPlaying = snapshot.isMusicPlaying,
+            isAlarmWaking = snapshot.isAlarmWaking
         )
+
+        // Al bailar, limpia el clima activo (lentes, sol, lluvia); al terminar, restaura el que corresponda.
+        val nextWeather = if (nextState == MiniAlmaStateMode.BAILANDO_DISCO) {
+            if (savedWeatherBeforeDance == null) {
+                savedWeatherBeforeDance = realWeather
+            }
+            MiniAlmaWeatherMode.NEUTRO
+        } else {
+            val restored = realWeather
+            savedWeatherBeforeDance = null
+            restored
+        }
 
         val shouldFireDanceTrigger =
             nextState == MiniAlmaStateMode.BAILANDO_DISCO &&
                 (!lastMusicPlaying || current.stateMode != MiniAlmaStateMode.BAILANDO_DISCO)
 
-        lastMusicPlaying = isMusicPlaying
+        lastMusicPlaying = snapshot.isMusicPlaying
 
         if (current.stateMode != nextState ||
             current.weatherMode != nextWeather ||
@@ -130,9 +165,94 @@ class MiniAlmaViewModel : ViewModel() {
     }
 
     /**
+     * Activa un estado o clima forzado para pruebas QA en Ajustes.
+     */
+    fun setQaOverride(override: MiniAlmaQaOverride) {
+        wakeReturnJob?.cancel()
+        if (override == MiniAlmaQaOverride.NONE) {
+            clearQaOverride()
+            return
+        }
+
+        when (override) {
+            MiniAlmaQaOverride.REPOSO -> _uiState.update { state ->
+                state.copy(
+                    qaOverride = override,
+                    stateMode = MiniAlmaStateMode.REPOSO,
+                    weatherMode = MiniAlmaWeatherMode.NEUTRO
+                )
+            }
+            MiniAlmaQaOverride.BAILANDO_DISCO -> _uiState.update { state ->
+                if (savedWeatherBeforeDance == null && state.weatherMode != MiniAlmaWeatherMode.NEUTRO) {
+                    savedWeatherBeforeDance = state.weatherMode
+                }
+                state.copy(
+                    qaOverride = override,
+                    stateMode = MiniAlmaStateMode.BAILANDO_DISCO,
+                    weatherMode = MiniAlmaWeatherMode.NEUTRO,
+                    danceTriggerSeq = state.danceTriggerSeq + 1
+                )
+            }
+            MiniAlmaQaOverride.DORMIDA -> _uiState.update { state ->
+                state.copy(
+                    qaOverride = override,
+                    stateMode = MiniAlmaStateMode.DORMIDA,
+                    weatherMode = MiniAlmaWeatherMode.NEUTRO
+                )
+            }
+            MiniAlmaQaOverride.DESPERTANDO -> _uiState.update { state ->
+                state.copy(
+                    qaOverride = override,
+                    stateMode = MiniAlmaStateMode.DESPERTANDO,
+                    weatherMode = MiniAlmaWeatherMode.NEUTRO,
+                    wakeTriggerSeq = state.wakeTriggerSeq + 1
+                )
+            }
+            MiniAlmaQaOverride.LLUVIA -> _uiState.update { state ->
+                state.copy(
+                    qaOverride = override,
+                    stateMode = MiniAlmaStateMode.REPOSO,
+                    weatherMode = MiniAlmaWeatherMode.LLUVIA
+                )
+            }
+            MiniAlmaQaOverride.DIA -> _uiState.update { state ->
+                state.copy(
+                    qaOverride = override,
+                    stateMode = MiniAlmaStateMode.REPOSO,
+                    weatherMode = MiniAlmaWeatherMode.DIA
+                )
+            }
+            MiniAlmaQaOverride.NONE -> Unit
+        }
+    }
+
+    /**
+     * Sale del modo de prueba QA y restaura automáticamente el estado real.
+     */
+    fun clearQaOverride() {
+        wakeReturnJob?.cancel()
+        if (!_uiState.value.isQaOverrideActive) return
+        _uiState.update { it.copy(qaOverride = MiniAlmaQaOverride.NONE) }
+        lastRealSnapshot?.let { snapshot ->
+            lastAlarmWaking = false
+            lastMusicPlaying = false
+            applyRealSnapshot(snapshot)
+        } ?: run {
+            _uiState.update {
+                it.copy(
+                    stateMode = MiniAlmaStateMode.REPOSO,
+                    weatherMode = savedWeatherBeforeDance ?: MiniAlmaWeatherMode.NEUTRO
+                )
+            }
+            savedWeatherBeforeDance = null
+        }
+    }
+
+    /**
      * Dispara explícitamente la secuencia de despertar (`dormida -> wake_trigger -> despertando -> reposo`).
      */
     fun triggerWakeSequence() {
+        savedWeatherBeforeDance = null
         _uiState.update { state ->
             state.copy(
                 stateMode = MiniAlmaStateMode.DESPERTANDO,
@@ -143,15 +263,41 @@ class MiniAlmaViewModel : ViewModel() {
     }
 
     /**
-     * Dispara explícitamente el trigger de baile (`dance_trigger -> bailando_disco`).
+     * Dispara explícitamente el trigger de baile (`dance_trigger -> bailando_disco`)
+     * y limpia temporalmente el clima activo (lentes, sol, lluvia).
      */
     fun triggerDance() {
         wakeReturnJob?.cancel()
+        val current = _uiState.value
+        if (current.stateMode != MiniAlmaStateMode.BAILANDO_DISCO && savedWeatherBeforeDance == null) {
+            savedWeatherBeforeDance = current.weatherMode
+        }
         _uiState.update { state ->
             state.copy(
                 stateMode = MiniAlmaStateMode.BAILANDO_DISCO,
+                weatherMode = MiniAlmaWeatherMode.NEUTRO,
                 danceTriggerSeq = state.danceTriggerSeq + 1
             )
+        }
+    }
+
+    /**
+     * Finaliza el baile y restaura el clima que correspondía antes de bailar.
+     */
+    fun stopDance() {
+        val restored = lastRealSnapshot?.let {
+            resolveMiniAlmaWeatherMode(it.weatherCondition, it.minuteOfDay)
+        } ?: savedWeatherBeforeDance ?: MiniAlmaWeatherMode.NEUTRO
+        savedWeatherBeforeDance = null
+        _uiState.update { state ->
+            if (state.stateMode == MiniAlmaStateMode.BAILANDO_DISCO) {
+                state.copy(
+                    stateMode = MiniAlmaStateMode.REPOSO,
+                    weatherMode = restored
+                )
+            } else {
+                state
+            }
         }
     }
 
@@ -173,6 +319,10 @@ class MiniAlmaViewModel : ViewModel() {
      * Cambia el clima de manera directa y mutuamente excluyente (`weather_mode` 0..2).
      */
     fun setWeatherMode(mode: MiniAlmaWeatherMode) {
+        if (_uiState.value.stateMode == MiniAlmaStateMode.BAILANDO_DISCO) {
+            savedWeatherBeforeDance = mode
+            return
+        }
         _uiState.update { it.copy(weatherMode = mode) }
     }
 

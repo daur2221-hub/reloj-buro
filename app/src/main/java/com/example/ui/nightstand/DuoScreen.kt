@@ -310,7 +310,7 @@ fun DuoScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(16.dp)
+                                .padding(if (cards[pageIdx] == DuoCardType.ALMA) 10.dp else 16.dp)
                         ) {
                             DuoCardBody(
                                 activeCard = cards[pageIdx],
@@ -437,7 +437,7 @@ fun DuoScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(16.dp)
+                                .padding(if (cards[pageIdx] == DuoCardType.ALMA) 10.dp else 16.dp)
                         ) {
                             DuoCardBody(
                                 activeCard = cards[pageIdx],

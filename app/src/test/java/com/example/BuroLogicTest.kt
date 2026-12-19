@@ -297,10 +297,69 @@ class BuroLogicTest {
         vm.completeWakeToIdle()
         assertEquals(com.example.ui.components.MiniAlmaStateMode.REPOSO, vm.uiState.value.stateMode)
 
-        // Dance trigger -> bailando_disco (1)
+        // Dance trigger -> bailando_disco (1) clears active weather (sunglasses/sun/rain) and restores after
+        vm.setWeatherMode(com.example.ui.components.MiniAlmaWeatherMode.LLUVIA)
+        assertEquals(com.example.ui.components.MiniAlmaWeatherMode.LLUVIA, vm.uiState.value.weatherMode)
+
         val prevDanceSeq = vm.uiState.value.danceTriggerSeq
         vm.triggerDance()
         assertEquals(com.example.ui.components.MiniAlmaStateMode.BAILANDO_DISCO, vm.uiState.value.stateMode)
+        assertEquals(com.example.ui.components.MiniAlmaWeatherMode.NEUTRO, vm.uiState.value.effectiveWeatherMode)
+        assertEquals(0, vm.uiState.value.weatherModeValue)
         assertEquals(prevDanceSeq + 1, vm.uiState.value.danceTriggerSeq)
+
+        vm.stopDance()
+        assertEquals(com.example.ui.components.MiniAlmaStateMode.REPOSO, vm.uiState.value.stateMode)
+        assertEquals(com.example.ui.components.MiniAlmaWeatherMode.DIA, vm.uiState.value.weatherMode)
+
+        // Friendly labels must never expose raw technical enum strings or underscores
+        vm.setRiveReady(true)
+        com.example.ui.components.MiniAlmaStateMode.entries.forEach { mode ->
+            val st = com.example.ui.components.MiniAlmaUiState(stateMode = mode, isRiveReady = true)
+            assertFalse(st.badgeText.contains("_"))
+            assertFalse(st.statusText.contains("_"))
+            assertFalse(st.badgeText.equals("bailando_disco", ignoreCase = true))
+            assertFalse(st.badgeText.equals("reposo", ignoreCase = true))
+        }
+
+        // QA override forces each state/weather and restores real snapshot on clear
+        vm.syncFromAppEvents(
+            ambientMode = com.example.model.AmbientLightMode.NORMAL,
+            isMusicPlaying = false,
+            isAlarmWaking = false,
+            weatherCondition = com.example.model.WeatherCondition.RAIN,
+            minuteOfDay = 13 * 60
+        )
+        assertEquals(com.example.ui.components.MiniAlmaWeatherMode.LLUVIA, vm.uiState.value.weatherMode)
+        vm.setQaOverride(com.example.ui.components.MiniAlmaQaOverride.DIA)
+        assertTrue(vm.uiState.value.isQaOverrideActive)
+        assertEquals(com.example.ui.components.MiniAlmaWeatherMode.DIA, vm.uiState.value.weatherMode)
+        vm.setQaOverride(com.example.ui.components.MiniAlmaQaOverride.BAILANDO_DISCO)
+        assertEquals(com.example.ui.components.MiniAlmaStateMode.BAILANDO_DISCO, vm.uiState.value.stateMode)
+        assertEquals(com.example.ui.components.MiniAlmaWeatherMode.NEUTRO, vm.uiState.value.effectiveWeatherMode)
+        vm.clearQaOverride()
+        assertFalse(vm.uiState.value.isQaOverrideActive)
+        assertEquals(com.example.ui.components.MiniAlmaStateMode.REPOSO, vm.uiState.value.stateMode)
+        assertEquals(com.example.ui.components.MiniAlmaWeatherMode.LLUVIA, vm.uiState.value.weatherMode)
+
+        // Stale CLEAR_DAY weather outside daylight hours should stay NEUTRO
+        assertEquals(
+            com.example.ui.components.MiniAlmaWeatherMode.NEUTRO,
+            com.example.ui.resolveMiniAlmaWeatherMode(com.example.model.WeatherCondition.CLEAR_DAY, 23 * 60)
+        )
+    }
+
+    @Test
+    fun dynamicSky_isClearlyBrighterAt1PmThanAtNight() {
+        val (dayTop, dayMid, dayBottom) = com.example.ui.components.sampleSkyColors(13 * 60)
+        val (nightTop, nightMid, nightBottom) = com.example.ui.components.sampleSkyColors(23 * 60)
+
+        fun luminance(c: androidx.compose.ui.graphics.Color): Float =
+            0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue
+
+        assertTrue(luminance(dayTop) > luminance(nightTop) + 0.2f)
+        assertTrue(luminance(dayMid) > luminance(nightMid) + 0.28f)
+        assertTrue(luminance(dayBottom) > luminance(nightBottom) + 0.4f)
+        assertEquals(2_100L, com.example.ui.components.MiniAlmaRiveContract.RIVE_SPLASH_HIDE_MS)
     }
 }

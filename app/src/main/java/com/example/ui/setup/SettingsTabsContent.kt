@@ -1117,6 +1117,7 @@ fun SettingsTabBody(
         }
 
         SettingsTab.ADVANCED -> {
+            MiniAlmaQaTestCard()
             SystemOtaAndLogsSection(
                 permissions = permissions,
                 otaStatus = otaStatus,

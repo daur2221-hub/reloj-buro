@@ -48,10 +48,13 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.MiniAlmaViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -177,6 +180,13 @@ fun SetupWizardScreen(
     var locationPermError by remember { mutableStateOf<String?>(null) }
     var alarmCheckError by remember { mutableStateOf<String?>(null) }
     var blePermError by remember { mutableStateOf<String?>(null) }
+    val miniAlmaViewModel: MiniAlmaViewModel = viewModel()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            miniAlmaViewModel.clearQaOverride()
+        }
+    }
 
     val postNotifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
