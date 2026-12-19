@@ -40,6 +40,7 @@ import app.rive.runtime.kotlin.core.Alignment as RiveAlignment
 import app.rive.runtime.kotlin.core.Direction
 import app.rive.runtime.kotlin.core.Fit
 import app.rive.runtime.kotlin.core.Loop
+import app.rive.runtime.kotlin.core.RendererType
 import app.rive.runtime.kotlin.core.Rive
 import com.example.model.AmbientLightMode
 import kotlinx.coroutines.delay
@@ -89,7 +90,7 @@ fun MiniAlmaAvatar(
             return@LaunchedEffect
         }
         val initResult = runCatching {
-            Rive.init(context.applicationContext)
+            Rive.init(context.applicationContext, RendererType.Canvas)
         }
         if (initResult.isSuccess) {
             localRuntimeError = null
@@ -344,8 +345,11 @@ private fun RiveMiniAlmaSurface(
         factory = { viewContext ->
             // NO llamar setBackgroundColor ni setBackground en RiveAnimationView:
             // hereda de TextureView y Android lanza UnsupportedOperationException.
-            // RiveTextureView ya configura isOpaque = false internamente.
-            val view = RiveAnimationView(viewContext)
+            // Usar RendererType.Canvas asegura fondo realmente transparente (PorterDuff.CLEAR)
+            // sobre el cielo de la tarjeta, y RiveTextureView ya configura isOpaque = false.
+            val view = RiveAnimationView.Builder(viewContext)
+                .setRendererType(RendererType.Canvas)
+                .build()
             runCatching {
                 view.setRiveResource(
                     resId = rawResId,

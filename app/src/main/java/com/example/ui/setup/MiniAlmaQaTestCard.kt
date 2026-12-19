@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -35,7 +36,6 @@ import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroCardBorder
 import com.example.ui.theme.BuroIvory
 import com.example.ui.theme.BuroMuted
-import com.example.ui.theme.BuroObsidian
 
 /**
  * Panel de modo de prueba (solo QA) dentro de Ajustes para forzar estados y climas de Mini Alma
@@ -68,7 +68,15 @@ fun MiniAlmaQaTestCard(
                 .fillMaxWidth()
                 .height(210.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(BuroObsidian)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF2E6FB8),
+                            Color(0xFF4F93D1),
+                            Color(0xFF88BDE6)
+                        )
+                    )
+                )
                 .border(1.dp, BuroCardBorder, RoundedCornerShape(18.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
