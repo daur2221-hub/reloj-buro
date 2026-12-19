@@ -1,0 +1,35 @@
+PROMPT FINAL DE INTEGRACIÓN — MINI ALMA RIVE (reloj de buró, Android Kotlin/Jetpack Compose, OPPO)
+
+Actualiza la app existente montando Mini Alma con Rive en la tarjeta Duo. No rehagas la app.
+
+CONTRATO CONFIRMADO DEL .riv
+- Archivo: mini_alma.riv (1.8 MB, publicado con 0 errores; adjunto en Drive, carpeta "mini alma").
+- Artboard: mini_alma_artboard
+- State Machine: MiniAlma
+- Inputs: state_mode (Number 0–3), weather_mode (Number 0–2), wake_trigger (Trigger), dance_trigger (Trigger).
+- Lienzo 512x512 RGBA, pivote (256, 486), 11 activos finales ya embebidos en el .riv.
+- dependencia_rive: [PENDIENTE] — resuélvela contra el build.gradle.kts / libs.versions.toml existente del proyecto; no inventes versión. Si no existe, agrega la dependencia oficial vigente del runtime Rive para Android y repórtala.
+
+REGLAS DE LA TARJETA DUO
+- Monta el Rive solo con isRiveReady = true; si el runtime o el archivo fallan, fallback neutro sin props dibujados.
+- PROHIBIDO dibujar props, lentes, rayos, gotas o marcos por código (Canvas/Pillow/SVG geométrico). Todo el arte vive en el .riv.
+- Blends de 150 ms entre estados.
+- weatherMode directo: 0 = neutro, 1 = dia, 2 = lluvia. Al cambiar clima se limpian los slots salientes: nunca lentes sobre impermeable ni sol con lluvia.
+- state_mode: 0 = reposo, 1 = bailando_disco, 2 = dormida, 3 = despertando.
+- Secuencia de despertar: dormida (2) -> disparar wake_trigger -> despertando (3) -> al terminar, reposo (0).
+- dance_trigger lleva a bailando_disco (1).
+- Excluidos del paquete: umbrella_slot.png, rain_arm_swap.png, idle_01–idle_05, qa_contact* y previews RGB. No los importes.
+- Nota: el plan gratuito de Rive marca el .riv con splash de Rive al reproducirlo; revísalo en el OPPO y repórtalo, no lo ocultes con hacks.
+
+ARCHIVOS A ACTUALIZAR
+- MiniAlmaUiState.kt, MiniAlmaViewModel.kt, MiniAlmaAvatar.kt (contrato ya preparado; ajusta solo lo necesario para montar el runtime real con los nombres confirmados).
+- Monta el avatar en la tarjeta Duo existente, sin romper hora fija ni el lado alternable.
+
+CHECKLIST DE HUMO EN EL OPPO
+1. reposo -> bailando_disco: balanceo suave siguiendo la música, sin saltos.
+2. dormida -> despertando -> reposo: evaluar si el corte pide el micro-frame opcional de boca previa al bostezo.
+3. dia <-> lluvia: alfa de rain_drops_overlay.png legible sobre el cielo del reloj; slots limpios al cambiar.
+4. Splash del plan gratuito: visible o no, y si estorba en la tarjeta.
+5. Rollback: si algo falla, isRiveReady = false y la tarjeta vuelve al fallback neutro; los activos originales siguen en Drive (papelera con 90 archivos restaurables).
+
+Al terminar, reporta: dependencia_rive elegida y de dónde salió, archivos tocados, y resultado del checklist en el OPPO.

@@ -93,12 +93,14 @@ import com.example.model.NextAlarmInfo
 import com.example.model.WeatherCondition
 import com.example.model.WeatherData
 import androidx.compose.material.icons.rounded.Face
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.MiniAlmaViewModel
 import com.example.ui.components.EqWaveform
 import com.example.ui.components.InstagramLyricsView
-import com.example.ui.components.MiniAlmaCard
+import com.example.ui.components.MiniAlmaAvatar
 import com.example.ui.components.deriveMusicAccentColor
 import com.example.ui.components.formatDurationPair
-import com.example.ui.components.resolveMiniAlmaMood
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroCardBorder
 import com.example.ui.theme.BuroCardScrim
@@ -1535,6 +1537,8 @@ private fun DuoCardBody(
             }
         }
         DuoCardType.ALMA -> {
+            val miniAlmaViewModel: MiniAlmaViewModel = viewModel()
+            val miniAlmaState by miniAlmaViewModel.uiState.collectAsStateWithLifecycle()
             val nowMs = System.currentTimeMillis()
             val alarmTrigger = nextAlarm.triggerTimeMillis
             val isAlarmWaking = generalTimer.isFinished || (
@@ -1542,20 +1546,36 @@ private fun DuoCardBody(
                     alarmTrigger != null &&
                     nowMs in (alarmTrigger - 15_000L)..(alarmTrigger + 120_000L)
                 )
-            val almaMood = resolveMiniAlmaMood(
+
+            LaunchedEffect(
+                ambientMode,
+                music.isPlaying,
+                isAlarmWaking,
+                weather.condition,
+                minuteOfDay
+            ) {
+                miniAlmaViewModel.syncFromAppEvents(
+                    ambientMode = ambientMode,
+                    isMusicPlaying = music.isPlaying,
+                    isAlarmWaking = isAlarmWaking,
+                    weatherCondition = weather.condition,
+                    minuteOfDay = minuteOfDay
+                )
+            }
+
+            MiniAlmaAvatar(
+                uiState = miniAlmaState,
                 ambientMode = ambientMode,
-                isMusicPlaying = music.isPlaying,
-                isAlarmWaking = isAlarmWaking,
-                weatherCondition = weather.condition,
-                minuteOfDay = minuteOfDay
-            )
-            MiniAlmaCard(
-                mood = almaMood,
-                ambientMode = ambientMode,
-                beatTriggerCount = musicBeatCount,
                 primaryText = primaryText,
                 secondaryText = secondaryText,
-                accent = warmAccent
+                accent = warmAccent,
+                onRiveReadyChanged = { ready, missing, error ->
+                    miniAlmaViewModel.setRiveReady(
+                        ready = ready,
+                        assetMissing = missing,
+                        errorReason = error
+                    )
+                }
             )
         }
     }

@@ -225,66 +225,82 @@ class BuroLogicTest {
     }
 
     @Test
-    fun miniAlmaMood_reactsToAllAppEvents() {
+    fun miniAlmaRiveContract_mapsStatesWeatherTriggersAndFallbackSafely() {
+        assertEquals("mini_alma", com.example.ui.components.MiniAlmaRiveContract.RAW_RESOURCE_NAME)
+        assertEquals("mini_alma_artboard", com.example.ui.components.MiniAlmaRiveContract.ARTBOARD_NAME)
+        assertEquals("MiniAlma", com.example.ui.components.MiniAlmaRiveContract.STATE_MACHINE_NAME)
+        assertEquals("state_mode", com.example.ui.components.MiniAlmaRiveContract.INPUT_STATE_MODE)
+        assertEquals("weather_mode", com.example.ui.components.MiniAlmaRiveContract.INPUT_WEATHER_MODE)
+        assertEquals("wake_trigger", com.example.ui.components.MiniAlmaRiveContract.INPUT_WAKE_TRIGGER)
+        assertEquals("dance_trigger", com.example.ui.components.MiniAlmaRiveContract.INPUT_DANCE_TRIGGER)
+        assertEquals(150, com.example.ui.components.MiniAlmaRiveContract.BLEND_DURATION_MS)
+
+        // Exact numeric mapping for state_mode (0..3)
+        assertEquals(0, com.example.ui.components.MiniAlmaStateMode.REPOSO.riveValue)
+        assertEquals(1, com.example.ui.components.MiniAlmaStateMode.BAILANDO_DISCO.riveValue)
+        assertEquals(2, com.example.ui.components.MiniAlmaStateMode.DORMIDA.riveValue)
+        assertEquals(3, com.example.ui.components.MiniAlmaStateMode.DESPERTANDO.riveValue)
+
+        // Exact numeric mapping for weather_mode (0..2)
+        assertEquals(0, com.example.ui.components.MiniAlmaWeatherMode.NEUTRO.riveValue)
+        assertEquals(1, com.example.ui.components.MiniAlmaWeatherMode.DIA.riveValue)
+        assertEquals(2, com.example.ui.components.MiniAlmaWeatherMode.LLUVIA.riveValue)
+
+        // Direct weather mapping without overlaps
         assertEquals(
-            com.example.ui.components.MiniAlmaMood.WAKING_ALARM,
-            com.example.ui.components.resolveMiniAlmaMood(
-                ambientMode = com.example.model.AmbientLightMode.NIGHT,
-                isMusicPlaying = false,
-                isAlarmWaking = true,
-                weatherCondition = com.example.model.WeatherCondition.CLEAR_NIGHT,
-                minuteOfDay = 7 * 60
-            )
+            com.example.ui.components.MiniAlmaWeatherMode.LLUVIA,
+            com.example.ui.resolveMiniAlmaWeatherMode(com.example.model.WeatherCondition.RAIN, 15 * 60)
         )
         assertEquals(
-            com.example.ui.components.MiniAlmaMood.SLEEPING,
-            com.example.ui.components.resolveMiniAlmaMood(
-                ambientMode = com.example.model.AmbientLightMode.NIGHT,
-                isMusicPlaying = true,
-                isAlarmWaking = false,
-                weatherCondition = com.example.model.WeatherCondition.RAIN,
-                minuteOfDay = 23 * 60
-            )
+            com.example.ui.components.MiniAlmaWeatherMode.LLUVIA,
+            com.example.ui.resolveMiniAlmaWeatherMode(com.example.model.WeatherCondition.STORM, 22 * 60)
         )
         assertEquals(
-            com.example.ui.components.MiniAlmaMood.DANCING,
-            com.example.ui.components.resolveMiniAlmaMood(
-                ambientMode = com.example.model.AmbientLightMode.NORMAL,
-                isMusicPlaying = true,
-                isAlarmWaking = false,
-                weatherCondition = com.example.model.WeatherCondition.RAIN,
-                minuteOfDay = 15 * 60
-            )
+            com.example.ui.components.MiniAlmaWeatherMode.DIA,
+            com.example.ui.resolveMiniAlmaWeatherMode(com.example.model.WeatherCondition.CLEAR_DAY, 13 * 60)
         )
         assertEquals(
-            com.example.ui.components.MiniAlmaMood.RAIN,
-            com.example.ui.components.resolveMiniAlmaMood(
-                ambientMode = com.example.model.AmbientLightMode.NORMAL,
-                isMusicPlaying = false,
-                isAlarmWaking = false,
-                weatherCondition = com.example.model.WeatherCondition.RAIN,
-                minuteOfDay = 15 * 60
-            )
+            com.example.ui.components.MiniAlmaWeatherMode.NEUTRO,
+            com.example.ui.resolveMiniAlmaWeatherMode(com.example.model.WeatherCondition.CLEAR_NIGHT, 21 * 60)
         )
-        assertEquals(
-            com.example.ui.components.MiniAlmaMood.SUNNY_DAY,
-            com.example.ui.components.resolveMiniAlmaMood(
-                ambientMode = com.example.model.AmbientLightMode.NORMAL,
-                isMusicPlaying = false,
-                isAlarmWaking = false,
-                weatherCondition = com.example.model.WeatherCondition.CLEAR_DAY,
-                minuteOfDay = 13 * 60
-            )
+
+        // ViewModel lifecycle: starts safe with isRiveReady = false
+        val vm = com.example.ui.MiniAlmaViewModel()
+        assertFalse(vm.uiState.value.isRiveReady)
+        assertEquals(0, vm.uiState.value.stateModeValue)
+        assertEquals(0, vm.uiState.value.weatherModeValue)
+
+        // Night -> dormida (2)
+        vm.syncFromAppEvents(
+            ambientMode = com.example.model.AmbientLightMode.NIGHT,
+            isMusicPlaying = true,
+            isAlarmWaking = false,
+            weatherCondition = com.example.model.WeatherCondition.RAIN,
+            minuteOfDay = 23 * 60
         )
-        assertEquals(
-            com.example.ui.components.MiniAlmaMood.IDLE,
-            com.example.ui.components.resolveMiniAlmaMood(
-                ambientMode = com.example.model.AmbientLightMode.NORMAL,
-                isMusicPlaying = false,
-                isAlarmWaking = false,
-                weatherCondition = com.example.model.WeatherCondition.CLEAR_NIGHT,
-                minuteOfDay = 21 * 60
-            )
+        assertEquals(com.example.ui.components.MiniAlmaStateMode.DORMIDA, vm.uiState.value.stateMode)
+        assertEquals(com.example.ui.components.MiniAlmaWeatherMode.LLUVIA, vm.uiState.value.weatherMode)
+
+        // Wake sequence: dormida (2) -> wake_trigger -> despertando (3) -> reposo (0)
+        val prevWakeSeq = vm.uiState.value.wakeTriggerSeq
+        vm.syncFromAppEvents(
+            ambientMode = com.example.model.AmbientLightMode.NIGHT,
+            isMusicPlaying = false,
+            isAlarmWaking = true,
+            weatherCondition = com.example.model.WeatherCondition.CLEAR_DAY,
+            minuteOfDay = 7 * 60
         )
+        assertEquals(com.example.ui.components.MiniAlmaStateMode.DESPERTANDO, vm.uiState.value.stateMode)
+        assertEquals(com.example.ui.components.MiniAlmaWeatherMode.DIA, vm.uiState.value.weatherMode)
+        assertEquals(prevWakeSeq + 1, vm.uiState.value.wakeTriggerSeq)
+
+        vm.completeWakeToIdle()
+        assertEquals(com.example.ui.components.MiniAlmaStateMode.REPOSO, vm.uiState.value.stateMode)
+
+        // Dance trigger -> bailando_disco (1)
+        val prevDanceSeq = vm.uiState.value.danceTriggerSeq
+        vm.triggerDance()
+        assertEquals(com.example.ui.components.MiniAlmaStateMode.BAILANDO_DISCO, vm.uiState.value.stateMode)
+        assertEquals(prevDanceSeq + 1, vm.uiState.value.danceTriggerSeq)
     }
 }
