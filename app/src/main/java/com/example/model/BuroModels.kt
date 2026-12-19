@@ -15,7 +15,8 @@ enum class DuoCardType(val label: String) {
     ALARM("Alarma"),
     LIGHTS("Luces"),
     SLEEP_TIMER("Dormir"),
-    GENERAL_TIMER("Temporizador")
+    GENERAL_TIMER("Temporizador"),
+    ALMA("Alma")
 }
 
 enum class BurnInMode(val label: String) {

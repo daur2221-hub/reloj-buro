@@ -223,4 +223,68 @@ class BuroLogicTest {
         assertEquals(0.9f, nearAlarm, 0.01f)
         assertEquals(60_000L, remNear)
     }
+
+    @Test
+    fun miniAlmaMood_reactsToAllAppEvents() {
+        assertEquals(
+            com.example.ui.components.MiniAlmaMood.WAKING_ALARM,
+            com.example.ui.components.resolveMiniAlmaMood(
+                ambientMode = com.example.model.AmbientLightMode.NIGHT,
+                isMusicPlaying = false,
+                isAlarmWaking = true,
+                weatherCondition = com.example.model.WeatherCondition.CLEAR_NIGHT,
+                minuteOfDay = 7 * 60
+            )
+        )
+        assertEquals(
+            com.example.ui.components.MiniAlmaMood.SLEEPING,
+            com.example.ui.components.resolveMiniAlmaMood(
+                ambientMode = com.example.model.AmbientLightMode.NIGHT,
+                isMusicPlaying = true,
+                isAlarmWaking = false,
+                weatherCondition = com.example.model.WeatherCondition.RAIN,
+                minuteOfDay = 23 * 60
+            )
+        )
+        assertEquals(
+            com.example.ui.components.MiniAlmaMood.DANCING,
+            com.example.ui.components.resolveMiniAlmaMood(
+                ambientMode = com.example.model.AmbientLightMode.NORMAL,
+                isMusicPlaying = true,
+                isAlarmWaking = false,
+                weatherCondition = com.example.model.WeatherCondition.RAIN,
+                minuteOfDay = 15 * 60
+            )
+        )
+        assertEquals(
+            com.example.ui.components.MiniAlmaMood.RAIN,
+            com.example.ui.components.resolveMiniAlmaMood(
+                ambientMode = com.example.model.AmbientLightMode.NORMAL,
+                isMusicPlaying = false,
+                isAlarmWaking = false,
+                weatherCondition = com.example.model.WeatherCondition.RAIN,
+                minuteOfDay = 15 * 60
+            )
+        )
+        assertEquals(
+            com.example.ui.components.MiniAlmaMood.SUNNY_DAY,
+            com.example.ui.components.resolveMiniAlmaMood(
+                ambientMode = com.example.model.AmbientLightMode.NORMAL,
+                isMusicPlaying = false,
+                isAlarmWaking = false,
+                weatherCondition = com.example.model.WeatherCondition.CLEAR_DAY,
+                minuteOfDay = 13 * 60
+            )
+        )
+        assertEquals(
+            com.example.ui.components.MiniAlmaMood.IDLE,
+            com.example.ui.components.resolveMiniAlmaMood(
+                ambientMode = com.example.model.AmbientLightMode.NORMAL,
+                isMusicPlaying = false,
+                isAlarmWaking = false,
+                weatherCondition = com.example.model.WeatherCondition.CLEAR_NIGHT,
+                minuteOfDay = 21 * 60
+            )
+        )
+    }
 }

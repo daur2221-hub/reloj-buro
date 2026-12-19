@@ -93,14 +93,19 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val LedPresetColors = listOf(
-    0xFFFF9838.toInt(), // Ámbar buró
-    0xFFFF6E40.toInt(), // Terracota
-    0xFFE53935.toInt(), // Rojo noche
-    0xFFFFB74D.toInt(), // Vela cálida
-    0xFFF5F2EB.toInt(), // Blanco cálido
-    0xFF64B5F6.toInt(), // Azul frío
-    0xFF4DB6AC.toInt(), // Verde suave
-    0xFF9575CD.toInt()  // Lavanda
+    0xFFFF3B30.toInt(), // Rojo vivo
+    0xFFFF7A00.toInt(), // Naranja
+    0xFFFFC107.toInt(), // Ámbar dorado
+    0xFFFFEB3B.toInt(), // Amarillo
+    0xFF8BC34A.toInt(), // Verde lima
+    0xFF00C853.toInt(), // Verde esmeralda
+    0xFF00BFA5.toInt(), // Turquesa
+    0xFF00E5FF.toInt(), // Cian
+    0xFF2979FF.toInt(), // Azul vivo
+    0xFF651FFF.toInt(), // Índigo violeta
+    0xFFD500F9.toInt(), // Magenta
+    0xFFFF4081.toInt(), // Rosa neón
+    0xFFFFF4E0.toInt()  // Blanco cálido
 )
 
 @Composable
@@ -174,8 +179,9 @@ fun LightsScreen(
                         .clip(RoundedCornerShape(24.dp))
                         .background(panelBg)
                         .border(1.dp, panelBorder, RoundedCornerShape(24.dp))
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     PowerColorAndTimerSection(
                         isLedOn = isLedOn,
@@ -614,51 +620,59 @@ private fun PowerColorAndTimerSection(
     }
 
     if (showSecondaryColorRow) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "Color 2:",
+                text = "Color 2 (degradado)",
                 style = MaterialTheme.typography.labelMedium,
                 color = secondaryText
             )
-            LedPresetColors.forEach { argb ->
-                val selected = argb == secondaryColorArgb
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Color(argb))
-                        .border(
-                            width = if (selected) 2.5.dp else 1.dp,
-                            color = if (selected) primaryText else Color.White.copy(alpha = 0.22f),
-                            shape = CircleShape
-                        )
-                        .clickable { onSelectSecondaryColor(argb) }
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LedPresetColors.forEach { argb ->
+                    val selected = argb == secondaryColorArgb
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(argb))
+                            .border(
+                                width = if (selected) 2.5.dp else 1.dp,
+                                color = if (selected) primaryText else Color.White.copy(alpha = 0.22f),
+                                shape = CircleShape
+                            )
+                            .clickable { onSelectSecondaryColor(argb) }
+                            .testTag("led_secondary_color_${argb.toUInt().toString(16)}")
+                    )
+                }
             }
         }
     }
 
-    // Brightness slider with spacious horizontal breathing room
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(
-            text = "Brillo ${(brightness * 100).roundToInt()}%",
-            style = MaterialTheme.typography.labelLarge,
-            color = secondaryText,
-            modifier = Modifier.width(78.dp)
-        )
+    // Brightness slider with spacious horizontal & vertical breathing room
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Brillo",
+                style = MaterialTheme.typography.labelLarge,
+                color = secondaryText
+            )
+            Text(
+                text = "${(brightness * 100).roundToInt()}%",
+                style = MaterialTheme.typography.labelLarge,
+                color = accent
+            )
+        }
         Slider(
             value = brightness,
             onValueChange = { next ->
@@ -671,16 +685,22 @@ private fun PowerColorAndTimerSection(
             colors = SliderDefaults.colors(
                 thumbColor = accent,
                 activeTrackColor = accent,
-                inactiveTrackColor = primaryText.copy(alpha = 0.15f)
+                inactiveTrackColor = primaryText.copy(alpha = 0.16f)
             ),
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
+                .height(38.dp)
                 .testTag("lights_brightness_slider")
         )
     }
 
-    // Off-timer: 5-minute steps slider (0 = Sin, 5m..60m) with sunset fade-down
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // Off-timer: 5-minute steps slider (0 = Sin, 5m..60m) with sunset fade-down and clear non-overlapping ticks
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -711,10 +731,13 @@ private fun PowerColorAndTimerSection(
             colors = SliderDefaults.colors(
                 thumbColor = accent,
                 activeTrackColor = accent,
-                inactiveTrackColor = primaryText.copy(alpha = 0.15f)
+                inactiveTrackColor = primaryText.copy(alpha = 0.16f),
+                activeTickColor = Color(0xFF0A0D12).copy(alpha = 0.65f),
+                inactiveTickColor = primaryText.copy(alpha = 0.42f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .height(38.dp)
                 .testTag("lights_timer_slider")
         )
     }

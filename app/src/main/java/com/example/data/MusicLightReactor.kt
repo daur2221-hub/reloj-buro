@@ -250,6 +250,12 @@ class MusicLightReactor(private val context: Context) {
     private val _modeStatusText = MutableStateFlow("Sin iniciar")
     val modeStatusText: StateFlow<String> = _modeStatusText.asStateFlow()
 
+    private val _isIdleBreathingFallback = MutableStateFlow(false)
+    val isIdleBreathingFallback: StateFlow<Boolean> = _isIdleBreathingFallback.asStateFlow()
+
+    private val _beatHitCount = MutableStateFlow(0)
+    val beatHitCount: StateFlow<Int> = _beatHitCount.asStateFlow()
+
     @Volatile
     private var latestBassEnergy: Float? = null
 
@@ -264,10 +270,21 @@ class MusicLightReactor(private val context: Context) {
     private var noiseFloor = 0.04f
     private var beatEnvelope = 0.30f
     private var lastBeatMs = 0L
+    private var lastAcceptedKickStrength = 0f
+    private var estimatedBeatPeriodMs = 520f
+    private var lastMusicActivityMs = 0L
+    private var sustainedMusicTicks = 0
+    private var idleBreathPhase = 0.0
+    private var vocalBreathPhase = 0.0
     private var beatCounter = 0
     private var paletteIndex = 0
     private var currentDisplayColor: Int? = null
     private var simulatedBeatAccumMs = 0L
+
+    companion object {
+        const val NO_MUSIC_BREATHING_TIMEOUT_MS = 4 * 60_000L // 4 min (rango 3–5 min)
+        private const val VOCAL_FALLBACK_AFTER_NO_BEAT_MS = 1_350L
+    }
 
     fun hasAudioPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -278,6 +295,8 @@ class MusicLightReactor(private val context: Context) {
 
     fun start() {
         stop()
+        lastMusicActivityMs = System.currentTimeMillis()
+        _isIdleBreathingFallback.value = false
         if (!hasAudioPermission()) {
             _isRealAudioActive.value = false
             _modeStatusText.value = "Pulso simulado (falta permiso de audio en Ajustes)"
@@ -509,8 +528,16 @@ class MusicLightReactor(private val context: Context) {
         noiseFloor = 0.04f
         beatEnvelope = 0.30f
         lastBeatMs = 0L
+        lastAcceptedKickStrength = 0f
+        estimatedBeatPeriodMs = 520f
+        lastMusicActivityMs = 0L
+        sustainedMusicTicks = 0
+        idleBreathPhase = 0.0
+        vocalBreathPhase = 0.0
         beatCounter = 0
         currentDisplayColor = null
+        _isIdleBreathingFallback.value = false
+        _beatHitCount.value = 0
         runCatching {
             visualizer?.enabled = false
             visualizer?.release()
@@ -520,7 +547,8 @@ class MusicLightReactor(private val context: Context) {
     }
 
     /**
-     * Evalúa si un frame contiene un golpe rítmico real (bombo/sub-grave) y no voz o ruido ambiente.
+     * Evalúa si un frame contiene un golpe rítmico principal (bombo/sub-grave) y no voz,
+     * ruido ambiente ni un ritmo secundario encimado sobre el golpe anterior.
      */
     internal fun isMusicalBeatFrame(
         subBass: Float,
@@ -536,21 +564,41 @@ class MusicLightReactor(private val context: Context) {
         val thresholdFactor = (1.38f - (sens - 0.5f) * 0.24f).coerceIn(1.12f, 1.48f)
         val minKickFloor = ((if (midVoice != null) 0.10f else 0.20f) / sens).coerceIn(0.06f, 0.36f)
         val onsetGate = (0.028f / sens).coerceIn(0.014f, 0.060f)
-        val cooldownMs = if (style == MusicLightStyle.PARTY) 210L else 340L
+
+        val elapsedSinceLastBeat = nowMs - lastBeatMs
+        val baseCooldownMs = if (style == MusicLightStyle.PARTY) 280L else 400L
+        // Ventana de bloqueo dinámica: evita encimar golpes secundarios sobre el beat principal
+        val beatPriorityLockMs = (estimatedBeatPeriodMs * 0.68f).toLong().coerceIn(baseCooldownMs, 560L)
+        val inSecondaryOverlapWindow = lastBeatMs > 0L && elapsedSinceLastBeat in baseCooldownMs until beatPriorityLockMs
+        val isStrongerPrimaryOverride = inSecondaryOverlapWindow && subBass > lastAcceptedKickStrength * 1.18f
 
         val onsetDelta = subBass - shortBassFloor
+        val passesTiming = lastBeatMs == 0L ||
+            elapsedSinceLastBeat >= beatPriorityLockMs ||
+            isStrongerPrimaryOverride
+
         val hit = !isVoiceDominated &&
             subBass > rollingBassAvg * thresholdFactor &&
             subBass > maxOf(minKickFloor, noiseFloor * 1.42f) &&
             onsetDelta > onsetGate &&
-            (nowMs - lastBeatMs) >= cooldownMs
+            passesTiming
         return hit to isVoiceDominated
     }
 
     /**
-     * Calcula el color y nivel del siguiente frame (~34–40 ms) siguiendo el beat rítmico
-     * dentro de [paletteColors], con contraste estilo Guitar Hero / Pump It Up en Fiesta
-     * y pulso suave cada 2 golpes en Tranquilo.
+     * Evalúa si el reactor debe entrar en respiración suave de espera tras pasar
+     * [timeoutMs] (default 4 min) sin detectar música activa.
+     */
+    internal fun shouldEnterIdleBreathing(
+        nowMs: Long,
+        lastActiveMs: Long,
+        timeoutMs: Long = NO_MUSIC_BREATHING_TIMEOUT_MS
+    ): Boolean = lastActiveMs > 0L && (nowMs - lastActiveMs) >= timeoutMs
+
+    /**
+     * Calcula el color y nivel del siguiente frame (~34–40 ms) siguiendo el beat principal
+     * dentro de [paletteColors], evitando encimados de ritmos secundarios, con respiración
+     * suave en canciones sin batería/más vocales y paso a respiración calma tras 4 min sin música.
      */
     fun nextBeatFrame(
         isMusicPlaying: Boolean,
@@ -558,13 +606,20 @@ class MusicLightReactor(private val context: Context) {
         paletteColors: List<Int>,
         style: MusicLightStyle,
         sensitivity: Float,
-        tickIntervalMs: Long
+        tickIntervalMs: Long,
+        nowMsOverride: Long? = null
     ): Pair<Int, Float> {
         val safePalette = paletteColors.ifEmpty { listOf(0xFFFF9124.toInt()) }
-        val nowMs = System.currentTimeMillis()
+        val nowMs = nowMsOverride ?: System.currentTimeMillis()
+        if (lastMusicActivityMs == 0L) lastMusicActivityMs = nowMs
         val sens = sensitivity.coerceIn(0.5f, 1.6f)
         val subBass = latestBassEnergy ?: latestWaveformEnergy
         val midVoice = latestMidVoiceEnergy
+        val fullEnergy = latestWaveformEnergy ?: subBass ?: 0f
+
+        var hadBeatOrMusicThisTick = isMusicPlaying
+        var usedVocalBreathing = false
+        val wasIdleBreathing = _isIdleBreathingFallback.value
 
         if (_isRealAudioActive.value && subBass != null) {
             noiseFloor = if (subBass < noiseFloor) {
@@ -574,7 +629,7 @@ class MusicLightReactor(private val context: Context) {
             }
             rollingBassAvg = (rollingBassAvg * 0.92f + subBass * 0.08f).coerceAtLeast(0.03f)
 
-            val (isBeatHit, isVoiceDominated) = isMusicalBeatFrame(
+            val (isBeatHit, _) = isMusicalBeatFrame(
                 subBass = subBass,
                 midVoice = midVoice,
                 style = style,
@@ -583,37 +638,64 @@ class MusicLightReactor(private val context: Context) {
             )
             shortBassFloor = shortBassFloor * 0.72f + subBass * 0.28f
 
+            if (fullEnergy > maxOf(0.11f, noiseFloor * 1.9f)) {
+                sustainedMusicTicks = (sustainedMusicTicks + 1).coerceAtMost(120)
+            } else {
+                sustainedMusicTicks = (sustainedMusicTicks - 2).coerceAtLeast(0)
+            }
+            val hasSustainedMusicalBed = isMusicPlaying || sustainedMusicTicks >= 28
+
             if (isBeatHit) {
+                val interval = if (lastBeatMs > 0L) (nowMs - lastBeatMs).toFloat() else 0f
+                if (interval in 340f..980f) {
+                    estimatedBeatPeriodMs = estimatedBeatPeriodMs * 0.76f + interval * 0.24f
+                }
                 lastBeatMs = nowMs
+                lastAcceptedKickStrength = subBass
+                lastMusicActivityMs = nowMs
+                hadBeatOrMusicThisTick = true
                 beatCounter++
+                _beatHitCount.value = beatCounter
                 beatEnvelope = if (style == MusicLightStyle.PARTY) {
                     1.0f
                 } else {
                     (0.74f + 0.14f * sens).coerceIn(0.74f, 0.90f)
                 }
                 if (safePalette.size > 1) {
-                    val shouldAdvanceColor = if (style == MusicLightStyle.PARTY) {
-                        true
-                    } else {
-                        beatCounter % 2 == 0
-                    }
+                    val shouldAdvanceColor = style == MusicLightStyle.PARTY || (beatCounter % 2 == 0)
                     if (shouldAdvanceColor) {
                         paletteIndex = (paletteIndex + 1) % safePalette.size
                     }
                 }
             } else {
-                val decay = if (style == MusicLightStyle.PARTY) 0.73f else 0.89f
-                val floor = if (style == MusicLightStyle.CHILL) 0.34f else 0.12f
-                val decayed = maxOf(floor, beatEnvelope * decay)
-                // Conserva vibración de intensidad en graves musicales reales, sin responder a voz/ruido
-                val bassTexture = if (!isVoiceDominated && subBass > noiseFloor * 1.28f) {
-                    (subBass * 0.62f).coerceIn(floor, 0.72f)
-                } else {
-                    floor
+                if (hasSustainedMusicalBed) {
+                    lastMusicActivityMs = nowMs
+                    hadBeatOrMusicThisTick = true
                 }
-                beatEnvelope = maxOf(decayed, bassTexture)
+                val timeSinceLastBeat = nowMs - lastBeatMs
+                val decay = if (style == MusicLightStyle.PARTY) 0.75f else 0.89f
+                val floor = if (style == MusicLightStyle.CHILL) 0.34f else 0.12f
+
+                if (hasSustainedMusicalBed && timeSinceLastBeat >= VOCAL_FALLBACK_AFTER_NO_BEAT_MS) {
+                    // Respaldo suave para canciones acústicas o coros con más voz: respira con la
+                    // música sin reaccionar de golpe a sílabas o ruido de cuarto
+                    usedVocalBreathing = true
+                    val step = if (style == MusicLightStyle.PARTY) 0.022 else 0.015
+                    vocalBreathPhase = (vocalBreathPhase + step * (tickIntervalMs / 38.0)) % 1.0
+                    val wave = ((1.0 - kotlin.math.cos(vocalBreathPhase * 2.0 * kotlin.math.PI)) / 2.0).toFloat()
+                    val breathTarget = if (style == MusicLightStyle.PARTY) {
+                        0.28f + 0.44f * wave
+                    } else {
+                        0.36f + 0.32f * wave
+                    }
+                    beatEnvelope = beatEnvelope * 0.84f + breathTarget * 0.16f
+                } else {
+                    // Decaimiento limpio del golpe principal sin encimar respuestas secundarias
+                    beatEnvelope = maxOf(floor, beatEnvelope * decay)
+                }
             }
         } else if (isMusicPlaying) {
+            lastMusicActivityMs = nowMs
             // Respaldo determinista solo cuando falta permiso o fallaron Visualizer y micrófono
             simulatedBeatAccumMs += tickIntervalMs
             val beatPeriodMs = if (style == MusicLightStyle.PARTY) 508L else 760L
@@ -632,17 +714,52 @@ class MusicLightReactor(private val context: Context) {
                 val floor = if (style == MusicLightStyle.CHILL) 0.34f else 0.14f
                 beatEnvelope = maxOf(floor, beatEnvelope * decay)
             }
-        } else {
+        }
+
+        val enterIdleBreathing = !hadBeatOrMusicThisTick && shouldEnterIdleBreathing(nowMs, lastMusicActivityMs)
+        _isIdleBreathingFallback.value = enterIdleBreathing
+        if (enterIdleBreathing != wasIdleBreathing) {
+            if (enterIdleBreathing) {
+                _modeStatusText.value = "Respiración suave (sin música)"
+                AppDiagnosticLogger.logInfo(
+                    "Luces Música",
+                    "4 min sin detectar música; pasando a respiración suave de respaldo."
+                )
+            } else {
+                _modeStatusText.value = if (audioRecord != null) {
+                    "Audio real (micrófono)"
+                } else if (visualizer != null) {
+                    "Audio real (sistema)"
+                } else {
+                    "Pulso simulado"
+                }
+            }
+        }
+
+        if (enterIdleBreathing) {
+            idleBreathPhase = (idleBreathPhase + 0.007 * (tickIntervalMs / 38.0)) % 1.0
+            val breathWave = ((1.0 - kotlin.math.cos(idleBreathPhase * 2.0 * kotlin.math.PI)) / 2.0).toFloat()
+            val calmTarget = 0.14f + 0.62f * breathWave
+            beatEnvelope = beatEnvelope * 0.88f + calmTarget * 0.12f
+        } else if (!hadBeatOrMusicThisTick && !_isRealAudioActive.value) {
             beatEnvelope = maxOf(0.22f, beatEnvelope * 0.92f)
         }
 
         val targetColor = safePalette[paletteIndex % safePalette.size]
         val prevColor = currentDisplayColor ?: targetColor
-        val colorLerpRate = if (style == MusicLightStyle.PARTY) 0.78f else 0.16f
+        val colorLerpRate = when {
+            enterIdleBreathing || usedVocalBreathing -> 0.08f
+            style == MusicLightStyle.PARTY -> 0.78f
+            else -> 0.16f
+        }
         val nextColor = blendArgb(prevColor, targetColor, colorLerpRate)
         currentDisplayColor = nextColor
 
-        val minFloor = if (style == MusicLightStyle.CHILL) 0.34f else 0.12f
+        val minFloor = when {
+            enterIdleBreathing -> 0.10f
+            style == MusicLightStyle.CHILL -> 0.34f
+            else -> 0.12f
+        }
         val level = (baseBrightness * (minFloor + (1f - minFloor) * beatEnvelope)).coerceIn(0.08f, 1f)
         return nextColor to level
     }

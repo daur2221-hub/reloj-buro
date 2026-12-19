@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
                 val activeLedEffect by viewModel.activeLedEffect.collectAsStateWithLifecycle()
                 val ledEffectSpeed by viewModel.ledEffectSpeed.collectAsStateWithLifecycle()
                 val musicReactorStatus by viewModel.musicReactorStatus.collectAsStateWithLifecycle()
+                val musicBeatCount by viewModel.musicLightReactor.beatHitCount.collectAsStateWithLifecycle()
                 val otaStatus by viewModel.otaStatus.collectAsStateWithLifecycle()
                 val dismissedOtaVersionCode by viewModel.dismissedOtaVersionCode.collectAsStateWithLifecycle()
                 val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
@@ -311,6 +312,7 @@ class MainActivity : ComponentActivity() {
                         requiredBlePermissions = viewModel.bleController.requiredPermissions(),
                         hasRecordAudioPermission = permissionSnapshot.hasRecordAudio,
                         musicReactorStatus = musicReactorStatus,
+                        musicBeatCount = musicBeatCount,
                         otaStatus = otaStatus,
                         dismissedOtaVersionCode = dismissedOtaVersionCode,
                         onRefreshPermissions = viewModel::refreshPermissionStates,

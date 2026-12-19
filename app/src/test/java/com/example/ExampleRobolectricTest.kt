@@ -79,4 +79,20 @@ class ExampleRobolectricTest {
     assertTrue(kickHit)
     assertFalse(kickVoiceDominated)
   }
+
+  @Test
+  fun `musicLightReactor enters idle breathing only after 4 minutes without music`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val reactor = MusicLightReactor(context)
+    val startMs = 10_000L
+
+    assertFalse(reactor.shouldEnterIdleBreathing(nowMs = startMs + 60_000L, lastActiveMs = startMs))
+    assertFalse(reactor.shouldEnterIdleBreathing(nowMs = startMs + 180_000L, lastActiveMs = startMs))
+    assertTrue(
+      reactor.shouldEnterIdleBreathing(
+        nowMs = startMs + MusicLightReactor.NO_MUSIC_BREATHING_TIMEOUT_MS,
+        lastActiveMs = startMs
+      )
+    )
+  }
 }

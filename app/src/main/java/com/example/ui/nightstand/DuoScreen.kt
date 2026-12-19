@@ -92,10 +92,13 @@ import com.example.model.MusicTrackState
 import com.example.model.NextAlarmInfo
 import com.example.model.WeatherCondition
 import com.example.model.WeatherData
+import androidx.compose.material.icons.rounded.Face
 import com.example.ui.components.EqWaveform
 import com.example.ui.components.InstagramLyricsView
+import com.example.ui.components.MiniAlmaCard
 import com.example.ui.components.deriveMusicAccentColor
 import com.example.ui.components.formatDurationPair
+import com.example.ui.components.resolveMiniAlmaMood
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroCardBorder
 import com.example.ui.theme.BuroCardScrim
@@ -120,6 +123,8 @@ fun DuoScreen(
     clockShowDate: Boolean = true,
     activeCard: DuoCardType,
     ambientMode: AmbientLightMode,
+    minuteOfDay: Int = 12 * 60,
+    musicBeatCount: Int = 0,
     weather: WeatherData,
     music: MusicTrackState,
     lyricsState: LyricsState,
@@ -312,6 +317,8 @@ fun DuoScreen(
                                 warmAccent = warmAccent,
                                 musicAccent = musicAccent,
                                 ambientMode = ambientMode,
+                                minuteOfDay = minuteOfDay,
+                                musicBeatCount = musicBeatCount,
                                 weather = weather,
                                 music = music,
                                 lyricsState = lyricsState,
@@ -437,6 +444,8 @@ fun DuoScreen(
                                 warmAccent = warmAccent,
                                 musicAccent = musicAccent,
                                 ambientMode = ambientMode,
+                                minuteOfDay = minuteOfDay,
+                                musicBeatCount = musicBeatCount,
                                 weather = weather,
                                 music = music,
                                 lyricsState = lyricsState,
@@ -501,6 +510,8 @@ private fun DuoCardBody(
     warmAccent: Color,
     musicAccent: Color,
     ambientMode: AmbientLightMode,
+    minuteOfDay: Int,
+    musicBeatCount: Int,
     weather: WeatherData,
     music: MusicTrackState,
     lyricsState: LyricsState,
@@ -1523,6 +1534,30 @@ private fun DuoCardBody(
                 }
             }
         }
+        DuoCardType.ALMA -> {
+            val nowMs = System.currentTimeMillis()
+            val alarmTrigger = nextAlarm.triggerTimeMillis
+            val isAlarmWaking = generalTimer.isFinished || (
+                nextAlarm.isEnabled &&
+                    alarmTrigger != null &&
+                    nowMs in (alarmTrigger - 15_000L)..(alarmTrigger + 120_000L)
+                )
+            val almaMood = resolveMiniAlmaMood(
+                ambientMode = ambientMode,
+                isMusicPlaying = music.isPlaying,
+                isAlarmWaking = isAlarmWaking,
+                weatherCondition = weather.condition,
+                minuteOfDay = minuteOfDay
+            )
+            MiniAlmaCard(
+                mood = almaMood,
+                ambientMode = ambientMode,
+                beatTriggerCount = musicBeatCount,
+                primaryText = primaryText,
+                secondaryText = secondaryText,
+                accent = warmAccent
+            )
+        }
     }
 }
 
@@ -1533,6 +1568,7 @@ fun iconForDuoType(type: DuoCardType): ImageVector = when (type) {
     DuoCardType.LIGHTS -> Icons.Rounded.Lightbulb
     DuoCardType.SLEEP_TIMER -> Icons.Rounded.Bedtime
     DuoCardType.GENERAL_TIMER -> Icons.Rounded.Timer
+    DuoCardType.ALMA -> Icons.Rounded.Face
 }
 
 private fun weatherIconFor(condition: WeatherCondition): ImageVector = when (condition) {
