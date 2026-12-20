@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.os.Build
+import android.widget.ImageView
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -7,9 +12,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,6 +84,13 @@ fun MiniAlmaAvatar(
             context.packageName
         )
     }
+    val loadingGifResId = remember(context) {
+        context.resources.getIdentifier(
+            LOADING_GIF_RESOURCE_NAME,
+            "raw",
+            context.packageName
+        )
+    }
 
     var localRuntimeError by remember { mutableStateOf<String?>(null) }
     var isRiveViewMounted by remember(rawResId) { mutableStateOf(false) }
@@ -120,9 +134,9 @@ fun MiniAlmaAvatar(
         animationSpec = tween(durationMillis = MiniAlmaRiveContract.REVEAL_FADE_MS),
         label = "mini_alma_reveal_alpha"
     )
-    val loadingTextAlpha by animateFloatAsState(
-        targetValue = if (uiState.isRiveReady && !isRiveRevealed) 0.7f else 0f,
-        animationSpec = tween(durationMillis = MiniAlmaRiveContract.BLEND_DURATION_MS),
+    val loadingOverlayAlpha by animateFloatAsState(
+        targetValue = if (uiState.isRiveReady && !isRiveRevealed) 1f else 0f,
+        animationSpec = tween(durationMillis = MiniAlmaRiveContract.REVEAL_FADE_MS),
         label = "mini_alma_loading_alpha"
     )
     val statusTint by animateColorAsState(
@@ -190,16 +204,34 @@ fun MiniAlmaAvatar(
                         .testTag("duo_mini_alma_rive_view")
                 )
 
-                if (loadingTextAlpha > 0.02f) {
-                    Text(
-                        text = "Preparando a Mini Alma…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = secondaryText,
-                        textAlign = TextAlign.Center,
+                if (loadingOverlayAlpha > 0.02f) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                         modifier = Modifier
-                            .alpha(loadingTextAlpha)
+                            .fillMaxSize()
+                            .alpha(loadingOverlayAlpha)
                             .testTag("duo_mini_alma_loading")
-                    )
+                    ) {
+                        if (loadingGifResId != 0) {
+                            MiniAlmaLoadingGif(
+                                resId = loadingGifResId,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .sizeIn(maxWidth = 112.dp, maxHeight = 112.dp)
+                                    .aspectRatio(1f)
+                                    .testTag("duo_mini_alma_loading_gif")
+                            )
+                        }
+                        Text(
+                            text = "Preparando a Mini Alma…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = secondaryText.copy(alpha = 0.82f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             } else {
                 NeutralMiniAlmaFallback(
@@ -416,6 +448,46 @@ private fun RiveMiniAlmaSurface(
         onRelease = { view ->
             riveViewRef = null
             runCatching { view.stop() }
+        }
+    )
+}
+
+private const val LOADING_GIF_RESOURCE_NAME = "carga_mini_alma"
+
+@Composable
+private fun MiniAlmaLoadingGif(
+    resId: Int,
+    modifier: Modifier = Modifier
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { viewContext ->
+            ImageView(viewContext).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Cargando a Mini Alma"
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val source = ImageDecoder.createSource(viewContext.resources, resId)
+                        val drawable = ImageDecoder.decodeDrawable(source)
+                        setImageDrawable(drawable)
+                        if (drawable is AnimatedImageDrawable) {
+                            drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                            drawable.start()
+                        }
+                    } else {
+                        val bitmap = BitmapFactory.decodeResource(viewContext.resources, resId)
+                        if (bitmap != null) {
+                            setImageBitmap(bitmap)
+                        }
+                    }
+                }
+            }
+        },
+        onRelease = { imageView ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                (imageView.drawable as? AnimatedImageDrawable)?.stop()
+            }
+            imageView.setImageDrawable(null)
         }
     )
 }
