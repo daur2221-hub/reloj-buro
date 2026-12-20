@@ -1,5 +1,7 @@
 package com.example.ui.nightstand
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -99,6 +101,7 @@ import com.example.ui.MiniAlmaViewModel
 import com.example.ui.components.EqWaveform
 import com.example.ui.components.InstagramLyricsView
 import com.example.ui.components.MiniAlmaAvatar
+import com.example.ui.components.MiniAlmaStateMode
 import com.example.ui.components.deriveMusicAccentColor
 import com.example.ui.components.formatDurationPair
 import com.example.ui.theme.BuroAmber
@@ -189,6 +192,17 @@ fun DuoScreen(
     }
     val cardBg = if (ambientMode == AmbientLightMode.NIGHT) Color(0x99120202) else BuroCardScrim
     val cardBorder = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed.copy(alpha = 0.25f) else BuroCardBorder
+    val miniAlmaViewModel: MiniAlmaViewModel = viewModel()
+    val miniAlmaState by miniAlmaViewModel.uiState.collectAsStateWithLifecycle()
+    val almaDiscoBackdrop by animateColorAsState(
+        targetValue = if (miniAlmaState.stateMode == MiniAlmaStateMode.BAILANDO_DISCO) {
+            Color(0xDB070712)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 360),
+        label = "duo_alma_disco_backdrop"
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -307,10 +321,14 @@ fun DuoScreen(
                             .border(1.dp, cardBorder, RoundedCornerShape(26.dp))
                             .testTag("duo_switchable_card")
                     ) { pageIdx ->
+                        val isAlmaPage = cards[pageIdx] == DuoCardType.ALMA
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(if (cards[pageIdx] == DuoCardType.ALMA) 10.dp else 16.dp)
+                                .then(
+                                    if (isAlmaPage) Modifier.background(almaDiscoBackdrop) else Modifier
+                                )
+                                .padding(if (isAlmaPage) 10.dp else 16.dp)
                         ) {
                             DuoCardBody(
                                 activeCard = cards[pageIdx],
@@ -434,10 +452,14 @@ fun DuoScreen(
                             .border(1.dp, cardBorder, RoundedCornerShape(26.dp))
                             .testTag("duo_switchable_card")
                     ) { pageIdx ->
+                        val isAlmaPage = cards[pageIdx] == DuoCardType.ALMA
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(if (cards[pageIdx] == DuoCardType.ALMA) 10.dp else 16.dp)
+                                .then(
+                                    if (isAlmaPage) Modifier.background(almaDiscoBackdrop) else Modifier
+                                )
+                                .padding(if (isAlmaPage) 10.dp else 16.dp)
                         ) {
                             DuoCardBody(
                                 activeCard = cards[pageIdx],

@@ -1,5 +1,7 @@
 package com.example.ui.setup
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +34,7 @@ import com.example.model.AmbientLightMode
 import com.example.ui.MiniAlmaViewModel
 import com.example.ui.components.MiniAlmaAvatar
 import com.example.ui.components.MiniAlmaQaOverride
+import com.example.ui.components.MiniAlmaStateMode
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroCardBorder
 import com.example.ui.theme.BuroIvory
@@ -63,6 +66,16 @@ fun MiniAlmaQaTestCard(
             color = BuroMuted
         )
 
+        val discoOverlay by animateColorAsState(
+            targetValue = if (uiState.stateMode == MiniAlmaStateMode.BAILANDO_DISCO) {
+                Color(0xE0070712)
+            } else {
+                Color.Transparent
+            },
+            animationSpec = tween(durationMillis = 360),
+            label = "qa_alma_disco_backdrop"
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -78,22 +91,32 @@ fun MiniAlmaQaTestCard(
                     )
                 )
                 .border(1.dp, BuroCardBorder, RoundedCornerShape(18.dp))
-                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            MiniAlmaAvatar(
-                uiState = uiState,
-                ambientMode = AmbientLightMode.NORMAL,
-                primaryText = BuroIvory,
-                secondaryText = BuroMuted,
-                accent = BuroAmber,
-                onRiveReadyChanged = { ready, missing, error ->
-                    miniAlmaViewModel.setRiveReady(
-                        ready = ready,
-                        assetMissing = missing,
-                        errorReason = error
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(discoOverlay)
             )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                MiniAlmaAvatar(
+                    uiState = uiState,
+                    ambientMode = AmbientLightMode.NORMAL,
+                    primaryText = BuroIvory,
+                    secondaryText = BuroMuted,
+                    accent = BuroAmber,
+                    onRiveReadyChanged = { ready, missing, error ->
+                        miniAlmaViewModel.setRiveReady(
+                            ready = ready,
+                            assetMissing = missing,
+                            errorReason = error
+                        )
+                    }
+                )
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
