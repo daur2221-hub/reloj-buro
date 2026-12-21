@@ -1,7 +1,9 @@
 package com.example.ui.setup
 
 import android.Manifest
+import android.content.res.Configuration
 import android.os.Build
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1086,9 +1088,10 @@ fun SettingsTabBody(
             }
 
             SetupSectionCard(title = "Diagnóstico en vivo") {
+                val liveIsLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                 DiagnosticStatusLine("Servicio monitor", if (dockDiagnostics.isServiceRunning) "Activo" else "Detenido", dockDiagnostics.isServiceRunning)
                 DiagnosticStatusLine("Cargador conectado", if (dockDiagnostics.isCharging) "Sí" else "No", dockDiagnostics.isCharging)
-                DiagnosticStatusLine("Orientación sistema", if (dockDiagnostics.isLandscape) "Horizontal" else "Vertical", dockDiagnostics.isLandscape)
+                DiagnosticStatusLine("Orientación sistema", if (liveIsLandscape) "Horizontal" else "Vertical", liveIsLandscape)
                 DiagnosticStatusLine("Sensor físico", if (dockDiagnostics.isPhysicalLandscape) "Horizontal" else "Vertical", dockDiagnostics.isPhysicalLandscape)
                 DiagnosticStatusLine("Movimiento / reposo", if (dockDiagnostics.isStill) "En reposo" else "En movimiento", dockDiagnostics.isStill)
                 DiagnosticStatusLine(
@@ -1101,8 +1104,8 @@ fun SettingsTabBody(
                 DiagnosticStatusLine(
                     "Auto-apertura",
                     dockDiagnostics.autoDockPendingSeconds?.let { "En ${it}s…" }
-                        ?: if (dockDiagnostics.isCharging && (dockDiagnostics.isLandscape || dockDiagnostics.isPhysicalLandscape)) "Lista" else "En espera",
-                    dockDiagnostics.autoDockPendingSeconds != null || (dockDiagnostics.isCharging && (dockDiagnostics.isLandscape || dockDiagnostics.isPhysicalLandscape))
+                        ?: if (dockDiagnostics.isCharging && (liveIsLandscape || dockDiagnostics.isPhysicalLandscape)) "Lista" else "En espera",
+                    dockDiagnostics.autoDockPendingSeconds != null || (dockDiagnostics.isCharging && (liveIsLandscape || dockDiagnostics.isPhysicalLandscape))
                 )
                 DiagnosticStatusLine("Permiso overlay", if (dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission) "Concedido" else "Falta", dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission)
                 DiagnosticStatusLine("Pantalla completa (fullScreenIntent)", if (dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission) "Concedido" else "Falta", dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission)

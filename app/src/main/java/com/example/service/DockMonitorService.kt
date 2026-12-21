@@ -78,6 +78,12 @@ class DockMonitorService : Service() {
         @Volatile
         var isActivityVisible: Boolean = false
 
+        fun updateSystemOrientation(isLandscape: Boolean) {
+            if (_diagnostics.value.isLandscape != isLandscape) {
+                _diagnostics.value = _diagnostics.value.copy(isLandscape = isLandscape)
+            }
+        }
+
         fun setNightstandActive(context: Context, active: Boolean) {
             if (active) {
                 cancelFullScreenWakeNotification(context)
@@ -361,6 +367,7 @@ class DockMonitorService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        updateSystemOrientation(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)
         if (foregroundStarted && !nightstandActiveFlag && !isActivityVisible) {
             publishSnapshot(surveillanceRemainingSec = remainingWindowSec())
         }

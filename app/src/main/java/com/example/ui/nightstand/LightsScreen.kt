@@ -162,14 +162,14 @@ fun LightsScreen(
     val panelBorder = BuroCardBorder
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(start = 52.dp, end = 24.dp, top = 50.dp, bottom = 24.dp)
+        modifier = modifier.fillMaxSize()
     ) {
         val isWide = maxWidth >= 560.dp
         if (isWide) {
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 52.dp, end = 24.dp, top = 50.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Column(
@@ -245,7 +245,9 @@ fun LightsScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 18.dp, end = 18.dp, top = 54.dp, bottom = 30.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item {

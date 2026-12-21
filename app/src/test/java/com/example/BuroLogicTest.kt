@@ -362,4 +362,106 @@ class BuroLogicTest {
         assertTrue(luminance(dayBottom) > luminance(nightBottom) + 0.4f)
         assertEquals(2_600L, com.example.ui.components.MiniAlmaRiveContract.RIVE_SPLASH_HIDE_MS)
     }
+
+    @Test
+    fun trackSwipeGestureAxisLock_respectsTouchSlopAndBias() {
+        val touchSlop = 16f
+        // Below touch slop remains undecided
+        assertEquals(
+            com.example.ui.components.GestureAxisLock.UNDECIDED,
+            com.example.ui.components.resolveGestureAxisLock(dx = 10f, dy = 8f, touchSlopPx = touchSlop)
+        )
+        // Clear horizontal drag locks horizontal (claimed by album art)
+        assertEquals(
+            com.example.ui.components.GestureAxisLock.HORIZONTAL,
+            com.example.ui.components.resolveGestureAxisLock(dx = -28f, dy = 6f, touchSlopPx = touchSlop)
+        )
+        // Clear vertical drag locks vertical (passed through to Duo VerticalPager)
+        assertEquals(
+            com.example.ui.components.GestureAxisLock.VERTICAL,
+            com.example.ui.components.resolveGestureAxisLock(dx = 6f, dy = -28f, touchSlopPx = touchSlop)
+        )
+        // Diagonal close to 45 deg breaks toward the dominant axis past touchSlop
+        assertEquals(
+            com.example.ui.components.GestureAxisLock.VERTICAL,
+            com.example.ui.components.resolveGestureAxisLock(dx = 20f, dy = 22f, touchSlopPx = touchSlop)
+        )
+        assertEquals(
+            com.example.ui.components.GestureAxisLock.HORIZONTAL,
+            com.example.ui.components.resolveGestureAxisLock(dx = 20f, dy = 19f, touchSlopPx = touchSlop)
+        )
+    }
+
+    @Test
+    fun trackSwipeAction_mapsDirectionDistanceAndFlingThresholds() {
+        val distThreshold = 100f
+        val velThreshold = 900f
+        val minDragForFling = 40f
+
+        // Swipe left past distance threshold -> NEXT
+        assertEquals(
+            com.example.ui.components.TrackSwipeDirection.NEXT,
+            com.example.ui.components.resolveTrackSwipeAction(
+                totalDx = -120f,
+                velocityX = -200f,
+                distanceThresholdPx = distThreshold,
+                velocityThresholdPx = velThreshold,
+                minDragForFlingPx = minDragForFling
+            )
+        )
+        // Swipe right past distance threshold -> PREVIOUS
+        assertEquals(
+            com.example.ui.components.TrackSwipeDirection.PREVIOUS,
+            com.example.ui.components.resolveTrackSwipeAction(
+                totalDx = 125f,
+                velocityX = 150f,
+                distanceThresholdPx = distThreshold,
+                velocityThresholdPx = velThreshold,
+                minDragForFlingPx = minDragForFling
+            )
+        )
+        // Short slow drag -> NONE (springs back)
+        assertEquals(
+            com.example.ui.components.TrackSwipeDirection.NONE,
+            com.example.ui.components.resolveTrackSwipeAction(
+                totalDx = -55f,
+                velocityX = -300f,
+                distanceThresholdPx = distThreshold,
+                velocityThresholdPx = velThreshold,
+                minDragForFlingPx = minDragForFling
+            )
+        )
+        // Medium fast fling -> NEXT / PREVIOUS
+        assertEquals(
+            com.example.ui.components.TrackSwipeDirection.NEXT,
+            com.example.ui.components.resolveTrackSwipeAction(
+                totalDx = -50f,
+                velocityX = -1100f,
+                distanceThresholdPx = distThreshold,
+                velocityThresholdPx = velThreshold,
+                minDragForFlingPx = minDragForFling
+            )
+        )
+        assertEquals(
+            com.example.ui.components.TrackSwipeDirection.PREVIOUS,
+            com.example.ui.components.resolveTrackSwipeAction(
+                totalDx = 50f,
+                velocityX = 1100f,
+                distanceThresholdPx = distThreshold,
+                velocityThresholdPx = velThreshold,
+                minDragForFlingPx = minDragForFling
+            )
+        )
+        // Tiny drag with high velocity noise -> NONE
+        assertEquals(
+            com.example.ui.components.TrackSwipeDirection.NONE,
+            com.example.ui.components.resolveTrackSwipeAction(
+                totalDx = -20f,
+                velocityX = -1500f,
+                distanceThresholdPx = distThreshold,
+                velocityThresholdPx = velThreshold,
+                minDragForFlingPx = minDragForFling
+            )
+        )
+    }
 }

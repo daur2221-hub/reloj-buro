@@ -21,8 +21,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -154,7 +157,10 @@ fun NightstandShell(
         deriveMusicAccentColor(music.albumArt, effectiveUiAmbient)
     }
 
+    var isTrackSwipeActive by remember { mutableStateOf(false) }
+
     LaunchedEffect(pagerState.currentPage) {
+        isTrackSwipeActive = false
         onUserInteraction()
     }
 
@@ -188,6 +194,7 @@ fun NightstandShell(
         ) {
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = !isTrackSwipeActive,
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("nightstand_pager")
@@ -235,7 +242,8 @@ fun NightstandShell(
                         onSetGeneralTimerMinutes = onSetGeneralTimerMinutes,
                         onStartOrResumeGeneralTimer = onStartOrResumeGeneralTimer,
                         onPauseGeneralTimer = onPauseGeneralTimer,
-                        onCancelGeneralTimer = onCancelGeneralTimer
+                        onCancelGeneralTimer = onCancelGeneralTimer,
+                        onHorizontalLockChanged = { locked -> isTrackSwipeActive = locked }
                     )
 
                     NightstandPage.MUSIC -> MusicScreen(
@@ -250,7 +258,8 @@ fun NightstandShell(
                         onPrevious = onPreviousTrack,
                         onTogglePlayPause = onToggleMusicPlayPause,
                         onNext = onNextTrack,
-                        onSetMediaVolume = onSetMediaVolume
+                        onSetMediaVolume = onSetMediaVolume,
+                        onHorizontalLockChanged = { locked -> isTrackSwipeActive = locked }
                     )
 
                     NightstandPage.CLOCK -> ClockScreen(

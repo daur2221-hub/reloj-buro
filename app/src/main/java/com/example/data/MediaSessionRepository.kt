@@ -1,5 +1,8 @@
 package com.example.data
 
+import android.app.Activity
+import android.app.ActivityOptions
+import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -7,6 +10,8 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import com.example.model.MusicTrackState
@@ -251,30 +256,194 @@ class MediaSessionRepository(private val context: Context) {
 
     /**
      * Abre la aplicación dueña de la sesión multimedia activa (ej. YouTube Music, Spotify)
-     * usando su paquete real, sin asumir cuál es ni crashear si no se puede abrir.
+     * sin asumir ningún paquete concreto. Soporta pantalla bloqueada y desbloqueada:
+     * 1) `MediaController.sessionActivity` (PendingIntent oficial del reproductor)
+     * 2) `PackageManager.getLaunchIntentForPackage(pkg)` (visible vía `<queries>`)
+     * 3) `queryIntentActivities` explícito (`LAUNCHER` / `APP_MUSIC`) dentro de `pkg`
+     *
+     * Nunca expone el nombre técnico del paquete en el mensaje de pantalla; registra
+     * la causa técnica completa en `AppDiagnosticLogger`.
      */
-    fun openActiveMediaApp(): Pair<Boolean, String?> {
-        val pkg = activeController?.packageName ?: _trackState.value.activePackage
+    fun openActiveMediaApp(
+        activity: Activity? = null,
+        onError: ((String) -> Unit)? = null
+    ): Pair<Boolean, String?> {
+        // Refresca sesiones si no había controlador vinculado (ej. app recién iniciada o tras desbloqueo).
+        if (activeController == null && hasNotificationListenerAccess()) {
+            refreshSessions()
+        }
+
+        val controller = activeController
+        val pkg = controller?.packageName ?: _trackState.value.activePackage
         if (pkg.isNullOrBlank()) {
-            return false to "No hay reproductor activo para abrir."
+            AppDiagnosticLogger.logInfo("Música", "openActiveMediaApp: sin sesión multimedia activa ni paquete registrado.")
+            return false to "No hay una app de música activa para abrir."
         }
-        val launchIntent = runCatching {
+
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val isLocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+            km?.isDeviceLocked == true || km?.isKeyguardLocked == true
+        } else {
+            km?.isKeyguardLocked == true
+        }
+
+        val launchNow: () -> Pair<Boolean, String?> = {
+            performMediaAppLaunch(controller = controller, pkg = pkg, isLocked = isLocked)
+        }
+
+        if (isLocked && activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            var callbackHandled = false
+            AppDiagnosticLogger.logInfo("Música", "Pantalla bloqueada; solicitando desbloqueo para abrir $pkg.")
+            val requested = runCatching {
+                km?.requestDismissKeyguard(
+                    activity,
+                    object : KeyguardManager.KeyguardDismissCallback() {
+                        override fun onDismissSucceeded() {
+                            if (callbackHandled) return
+                            callbackHandled = true
+                            val (ok, err) = performMediaAppLaunch(
+                                controller = activeController ?: controller,
+                                pkg = pkg,
+                                isLocked = false
+                            )
+                            if (!ok && err != null) {
+                                onError?.invoke(err)
+                            }
+                        }
+
+                        override fun onDismissCancelled() {
+                            if (callbackHandled) return
+                            callbackHandled = true
+                            AppDiagnosticLogger.logInfo("Música", "Desbloqueo cancelado por el usuario al intentar abrir $pkg.")
+                            onError?.invoke("Desbloquea el teléfono para abrir el reproductor.")
+                        }
+
+                        override fun onDismissError() {
+                            if (callbackHandled) return
+                            callbackHandled = true
+                            AppDiagnosticLogger.logInfo("Música", "Error al solicitar desbloqueo para abrir $pkg; intentando lanzar directo.")
+                            val (ok, err) = performMediaAppLaunch(
+                                controller = activeController ?: controller,
+                                pkg = pkg,
+                                isLocked = true
+                            )
+                            if (!ok && err != null) {
+                                onError?.invoke(err)
+                            }
+                        }
+                    }
+                )
+            }.onFailure { err ->
+                AppDiagnosticLogger.logError("Música", "No se pudo invocar requestDismissKeyguard para $pkg", err)
+            }.isSuccess
+            if (requested) {
+                return true to null
+            }
+        }
+
+        return launchNow()
+    }
+
+    private fun performMediaAppLaunch(
+        controller: MediaController?,
+        pkg: String,
+        isLocked: Boolean
+    ): Pair<Boolean, String?> {
+        // Estrategia 1: PendingIntent oficial de la sesión multimedia activa (sessionActivity).
+        val sessionActivity = runCatching { controller?.sessionActivity }.getOrNull()
+        if (sessionActivity != null) {
+            val balOptions: Bundle? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                    .toBundle()
+            } else {
+                null
+            }
+            val piResult = runCatching {
+                if (balOptions != null) {
+                    sessionActivity.send(context, 0, null, null, null, null, balOptions)
+                } else {
+                    sessionActivity.send()
+                }
+            }
+            if (piResult.isSuccess) {
+                AppDiagnosticLogger.logInfo("Música", "Abierto $pkg vía sessionActivity (bloqueada=$isLocked).")
+                return true to null
+            } else {
+                AppDiagnosticLogger.logError(
+                    "Música",
+                    "Fallo sessionActivity para $pkg (bloqueada=$isLocked), intentando fallback",
+                    piResult.exceptionOrNull()
+                )
+            }
+        } else {
+            AppDiagnosticLogger.logInfo("Música", "$pkg no expuso sessionActivity; usando intent lanzable.")
+        }
+
+        // Estrategia 2: getLaunchIntentForPackage (resuelto gracias a <queries> en AndroidManifest).
+        val directIntent = runCatching {
             context.packageManager.getLaunchIntentForPackage(pkg)
-        }.getOrNull()?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (launchIntent == null) {
-            AppDiagnosticLogger.logInfo("Música", "La app $pkg no tiene pantalla principal lanzable.")
-            return false to "No se puede abrir esta app de música ($pkg)."
-        }
-        return runCatching {
-            context.startActivity(launchIntent)
-            true to null
         }.onFailure { err ->
-            AppDiagnosticLogger.logError("Música", "Error abriendo $pkg", err)
-        }.getOrElse {
-            false to "No se pudo abrir la app de música."
+            AppDiagnosticLogger.logError("Música", "Error en getLaunchIntentForPackage($pkg)", err)
+        }.getOrNull()?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         }
+
+        if (directIntent != null) {
+            val startResult = runCatching { context.startActivity(directIntent) }
+            if (startResult.isSuccess) {
+                AppDiagnosticLogger.logInfo("Música", "Abierto $pkg vía getLaunchIntentForPackage (bloqueada=$isLocked).")
+                return true to null
+            } else {
+                AppDiagnosticLogger.logError(
+                    "Música",
+                    "Fallo startActivity(getLaunchIntentForPackage) para $pkg",
+                    startResult.exceptionOrNull()
+                )
+            }
+        }
+
+        // Estrategia 3: búsqueda explícita de actividad LAUNCHER o APP_MUSIC dentro del mismo paquete.
+        val resolvedFallbackIntent = findPackageFallbackIntent(pkg)
+        if (resolvedFallbackIntent != null) {
+            val fallbackResult = runCatching { context.startActivity(resolvedFallbackIntent) }
+            if (fallbackResult.isSuccess) {
+                AppDiagnosticLogger.logInfo("Música", "Abierto $pkg vía fallback explícito (${resolvedFallbackIntent.component}).")
+                return true to null
+            } else {
+                AppDiagnosticLogger.logError(
+                    "Música",
+                    "Fallo startActivity(fallback explícito) para $pkg",
+                    fallbackResult.exceptionOrNull()
+                )
+            }
+        }
+
+        AppDiagnosticLogger.logInfo(
+            "Música",
+            "No fue posible abrir $pkg tras intentar sessionActivity, getLaunchIntentForPackage y queryIntentActivities (bloqueada=$isLocked)."
+        )
+        return false to "No se pudo abrir la app de música en este momento."
+    }
+
+    private fun findPackageFallbackIntent(pkg: String): Intent? {
+        val pm = context.packageManager
+        val candidates = listOf(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC).setPackage(pkg)
+        )
+        for (probe in candidates) {
+            val resolveInfo = runCatching { pm.queryIntentActivities(probe, 0) }.getOrNull()?.firstOrNull()
+            if (resolveInfo?.activityInfo != null) {
+                return Intent(probe).apply {
+                    component = ComponentName(resolveInfo.activityInfo.packageName, resolveInfo.activityInfo.name)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+            }
+        }
+        return null
     }
 
     private fun computeCurrentPosition(playback: PlaybackState?, durationMs: Long): Long {

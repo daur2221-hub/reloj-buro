@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.BatteryManager
 import android.os.Build
@@ -32,6 +31,7 @@ import com.example.model.AmbientLightMode
 import com.example.model.SettingsTab
 import com.example.service.DockMonitorService
 import com.example.ui.BuroViewModel
+import com.example.ui.components.MiniAlmaPreloader
 import com.example.ui.nightstand.NightstandShell
 import com.example.ui.setup.SetupWizardScreen
 import com.example.ui.theme.BuroTheme
@@ -79,14 +79,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         AppDiagnosticLogger.init(applicationContext)
+        MiniAlmaPreloader.preload(applicationContext)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        DockMonitorService.updateSystemOrientation(
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        )
         launchedViaAutoDock = intent?.getBooleanExtra(DockMonitorService.EXTRA_AUTO_DOCKED, false) == true
         sawChargingSession = isCurrentlyCharging()
         if (launchedViaAutoDock) {
             DockMonitorService.cancelFullScreenWakeNotification(this)
             viewModel.openNightstandFromAutoDock()
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         configureImmersiveNightstandWindow(allowOverLockScreen = launchedViaAutoDock)
 
@@ -160,14 +163,9 @@ class MainActivity : ComponentActivity() {
                 val showWizard = isSettingsLoaded && (!settings.isSetupCompleted || isSettingsOpen)
                 isInWizardMode = showWizard
 
-                // Force Portrait for setup/settings and Sensor Landscape for Nightstand mode once settings load
+                // Allow free orientation in all screens; only trigger OTA checks when mode changes.
                 LaunchedEffect(isSettingsLoaded, showWizard) {
                     if (!isSettingsLoaded) return@LaunchedEffect
-                    requestedOrientation = if (showWizard) {
-                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    } else {
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    }
                     if (showWizard) {
                         viewModel.checkOtaOnSettingsOpened()
                     } else {
@@ -327,7 +325,7 @@ class MainActivity : ComponentActivity() {
                         onNextTrack = viewModel::skipNext,
                         onPreviousTrack = viewModel::skipPrevious,
                         onToggleLyricsView = viewModel::toggleLyricsView,
-                        onOpenMusicApp = viewModel::openActiveMediaApp,
+                        onOpenMusicApp = { viewModel.openActiveMediaApp(this@MainActivity) },
                         onSetMediaVolume = viewModel::setMediaVolume,
                         onOpenClockApp = viewModel::openSystemClock,
                         onToggleLedPower = viewModel::toggleLedPower,
@@ -387,17 +385,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (!isInWizardMode &&
-            !isFinishing &&
-            (isInMultiWindowMode || newConfig.screenWidthDp < 440)
-        ) {
+        val isLand = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        DockMonitorService.updateSystemOrientation(isLand)
+        AppDiagnosticLogger.logInfo(
+            "Ventana",
+            "Orientación actualizada: ${if (isLand) "Horizontal" else "Vertical"} (${newConfig.screenWidthDp}x${newConfig.screenHeightDp}dp)."
+        )
+        if (!isInWizardMode && !isFinishing && isInMultiWindowMode) {
             AppDiagnosticLogger.logInfo(
                 "Ventana",
-                "Tamaño compacto anómalo en modo buró (${newConfig.screenWidthDp}x${newConfig.screenHeightDp}dp)."
+                "Ventana flotante/dividida detectada (${newConfig.screenWidthDp}x${newConfig.screenHeightDp}dp); restaurando pantalla completa."
             )
-            if (isInMultiWindowMode) {
-                relaunchFullscreenIfNeeded()
-            }
+            relaunchFullscreenIfNeeded()
         }
     }
 

@@ -102,6 +102,7 @@ import com.example.ui.components.EqWaveform
 import com.example.ui.components.InstagramLyricsView
 import com.example.ui.components.MiniAlmaAvatar
 import com.example.ui.components.MiniAlmaStateMode
+import com.example.ui.components.TrackSwipeBox
 import com.example.ui.components.deriveMusicAccentColor
 import com.example.ui.components.formatDurationPair
 import com.example.ui.theme.BuroAmber
@@ -160,6 +161,7 @@ fun DuoScreen(
     onStartOrResumeGeneralTimer: () -> Unit,
     onPauseGeneralTimer: () -> Unit,
     onCancelGeneralTimer: () -> Unit,
+    onHorizontalLockChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cards = DuoCardType.entries
@@ -205,16 +207,16 @@ fun DuoScreen(
     )
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(start = 32.dp, end = 18.dp, top = 50.dp, bottom = 24.dp)
+        modifier = modifier.fillMaxSize()
     ) {
         val isWide = maxWidth >= 500.dp
         val duoTimeSp = (104f * clockSize.scaleFactor * monoScale).coerceIn(72f, 122f).sp
 
         if (isWide) {
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 32.dp, end = 18.dp, top = 50.dp, bottom = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
@@ -367,7 +369,8 @@ fun DuoScreen(
                                 onSetGeneralTimerMinutes = onSetGeneralTimerMinutes,
                                 onStartOrResumeGeneralTimer = onStartOrResumeGeneralTimer,
                                 onPauseGeneralTimer = onPauseGeneralTimer,
-                                onCancelGeneralTimer = onCancelGeneralTimer
+                                onCancelGeneralTimer = onCancelGeneralTimer,
+                                onHorizontalLockChanged = onHorizontalLockChanged
                             )
                         }
                     }
@@ -397,9 +400,11 @@ fun DuoScreen(
             }
         } else {
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 18.dp, end = 14.dp, top = 54.dp, bottom = 30.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceEvenly
+                verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -438,7 +443,8 @@ fun DuoScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(260.dp),
+                        .heightIn(min = 250.dp, max = 380.dp)
+                        .weight(1f, fill = false),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -498,7 +504,8 @@ fun DuoScreen(
                                 onSetGeneralTimerMinutes = onSetGeneralTimerMinutes,
                                 onStartOrResumeGeneralTimer = onStartOrResumeGeneralTimer,
                                 onPauseGeneralTimer = onPauseGeneralTimer,
-                                onCancelGeneralTimer = onCancelGeneralTimer
+                                onCancelGeneralTimer = onCancelGeneralTimer,
+                                onHorizontalLockChanged = onHorizontalLockChanged
                             )
                         }
                     }
@@ -564,7 +571,8 @@ private fun DuoCardBody(
     onSetGeneralTimerMinutes: (Int) -> Unit,
     onStartOrResumeGeneralTimer: () -> Unit,
     onPauseGeneralTimer: () -> Unit,
-    onCancelGeneralTimer: () -> Unit
+    onCancelGeneralTimer: () -> Unit,
+    onHorizontalLockChanged: (Boolean) -> Unit = {}
 ) {
     when (activeCard) {
         DuoCardType.WEATHER -> {
@@ -684,55 +692,71 @@ private fun DuoCardBody(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val bmp = music.albumArt
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(BuroSurfaceElevated)
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                            .clickable(onClick = onOpenMusicApp)
-                            .testTag("duo_music_open_app"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = music.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = "Abrir reproductor",
-                                tint = musicAccent,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                    }
-
-                    Column(
+                    TrackSwipeBox(
+                        onPrevious = onPreviousTrack,
+                        onNext = onNextTrack,
+                        onHorizontalLockChanged = onHorizontalLockChanged,
+                        swipeThreshold = 42.dp,
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(onClick = onOpenMusicApp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                            .testTag("duo_music_header_swipe_zone")
                     ) {
-                        Text(
-                            text = music.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = primaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = music.artist,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = secondaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            val bmp = music.albumArt
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(BuroSurfaceElevated)
+                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                    .clickable(onClick = onOpenMusicApp)
+                                    .testTag("duo_music_open_app"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = music.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = "Abrir reproductor",
+                                        tint = musicAccent,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(onClick = onOpenMusicApp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = music.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = primaryText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = music.artist,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = secondaryText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
 
                     IconButton(
@@ -758,38 +782,48 @@ private fun DuoCardBody(
 
                 // Middle: light, airy translucent backdrop for Instagram-style lyrics or centered EQ
                 val duoLyricsBg = if (ambientMode == AmbientLightMode.NIGHT) Color(0x6E140303) else Color(0x520B1019)
-                Box(
+                TrackSwipeBox(
+                    onPrevious = onPreviousTrack,
+                    onNext = onNextTrack,
+                    onHorizontalLockChanged = onHorizontalLockChanged,
+                    swipeThreshold = 46.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .heightIn(min = 104.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(duoLyricsBg)
-                        .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .clickable(onClick = onOpenMusicApp),
-                    contentAlignment = Alignment.Center
+                        .testTag("duo_music_stage_swipe_zone")
                 ) {
-                    if (showLyricsView) {
-                        InstagramLyricsView(
-                            lyricsState = lyricsState,
-                            positionMs = music.positionMs,
-                            durationMs = music.durationMs,
-                            primaryText = primaryText,
-                            secondaryText = secondaryText,
-                            accent = musicAccent,
-                            compact = true,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        EqWaveform(
-                            isPlaying = music.isPlaying,
-                            barColor = musicAccent,
-                            barCount = 14,
-                            modifier = Modifier
-                                .fillMaxWidth(0.75f)
-                                .height(22.dp)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(duoLyricsBg)
+                            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .clickable(onClick = onOpenMusicApp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (showLyricsView) {
+                            InstagramLyricsView(
+                                lyricsState = lyricsState,
+                                positionMs = music.positionMs,
+                                durationMs = music.durationMs,
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                accent = musicAccent,
+                                compact = true,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            EqWaveform(
+                                isPlaying = music.isPlaying,
+                                barColor = musicAccent,
+                                barCount = 14,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.75f)
+                                    .height(22.dp)
+                            )
+                        }
                     }
                 }
 

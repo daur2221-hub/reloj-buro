@@ -59,6 +59,7 @@ import com.example.model.LyricsState
 import com.example.model.MusicTrackState
 import com.example.ui.components.EqWaveform
 import com.example.ui.components.InstagramLyricsView
+import com.example.ui.components.TrackSwipeBox
 import com.example.ui.components.deriveMusicAccentColor
 import com.example.ui.components.formatDurationPair
 import com.example.ui.theme.BuroCardBorder
@@ -82,6 +83,7 @@ fun MusicScreen(
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     onSetMediaVolume: (Float) -> Unit,
+    onHorizontalLockChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val primaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroIvory
@@ -105,27 +107,36 @@ fun MusicScreen(
     }
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(start = 52.dp, end = 28.dp, top = 50.dp, bottom = 22.dp)
+        modifier = modifier.fillMaxSize()
     ) {
         val isWide = maxWidth >= 500.dp
 
         if (isWide) {
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 52.dp, end = 28.dp, top = 50.dp, bottom = 22.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                AlbumArtPanel(
-                    music = music,
-                    accent = accent,
-                    onClick = onOpenMusicApp,
+                TrackSwipeBox(
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onHorizontalLockChanged = onHorizontalLockChanged,
                     modifier = Modifier
                         .fillMaxHeight(0.76f)
                         .aspectRatio(1f)
-                        .testTag("music_album_art_button")
-                )
+                        .testTag("music_album_art_swipe_zone")
+                ) {
+                    AlbumArtPanel(
+                        music = music,
+                        accent = accent,
+                        onClick = onOpenMusicApp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("music_album_art_button")
+                    )
+                }
 
                 // Single spacious translucent card enclosing all right-side music controls and lyrics
                 Column(
@@ -339,16 +350,29 @@ fun MusicScreen(
             }
         } else {
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 20.dp, end = 20.dp, top = 54.dp, bottom = 30.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceEvenly
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
             ) {
-                AlbumArtPanel(
-                    music = music,
-                    accent = accent,
-                    onClick = onOpenMusicApp,
-                    modifier = Modifier.size(156.dp)
-                )
+                TrackSwipeBox(
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onHorizontalLockChanged = onHorizontalLockChanged,
+                    modifier = Modifier
+                        .size(164.dp)
+                        .testTag("music_album_art_swipe_zone")
+                ) {
+                    AlbumArtPanel(
+                        music = music,
+                        accent = accent,
+                        onClick = onOpenMusicApp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("music_album_art_button")
+                    )
+                }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = music.title,
@@ -368,6 +392,15 @@ fun MusicScreen(
                         text = formatDurationPair(music.positionMs, music.durationMs),
                         style = MaterialTheme.typography.labelMedium,
                         color = secondaryText
+                    )
+                }
+                if (musicLaunchError != null) {
+                    Text(
+                        text = musicLaunchError,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = BuroError,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Box(

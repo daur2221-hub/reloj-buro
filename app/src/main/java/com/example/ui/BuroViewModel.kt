@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -865,15 +866,22 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         return current.toFloat() / maxVol.toFloat()
     }
 
-    fun openActiveMediaApp() {
-        val (ok, err) = mediaRepo.openActiveMediaApp()
+    fun openActiveMediaApp(activity: Activity? = null) {
+        val (ok, err) = mediaRepo.openActiveMediaApp(
+            activity = activity,
+            onError = { asyncErr -> showMusicLaunchError(asyncErr) }
+        )
         if (!ok && err != null) {
-            _musicLaunchError.value = err
-            viewModelScope.launch {
-                delay(4_000L)
-                if (_musicLaunchError.value == err) {
-                    _musicLaunchError.value = null
-                }
+            showMusicLaunchError(err)
+        }
+    }
+
+    private fun showMusicLaunchError(err: String) {
+        _musicLaunchError.value = err
+        viewModelScope.launch {
+            delay(4_000L)
+            if (_musicLaunchError.value == err) {
+                _musicLaunchError.value = null
             }
         }
     }
