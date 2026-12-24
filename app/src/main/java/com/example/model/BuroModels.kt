@@ -313,6 +313,24 @@ data class LyricsState(
     val statusMessage: String? = null
 )
 
+data class MediaQueueItem(
+    val queueId: Long,
+    val title: String,
+    val artist: String,
+    val isActive: Boolean
+)
+
+data class MediaBrowserProbeResult(
+    val status: String = "Sin probar",
+    val packageName: String? = null,
+    val serviceName: String? = null,
+    val rootId: String? = null,
+    val itemCount: Int? = null,
+    val sampleTitles: List<String> = emptyList(),
+    val detail: String = "Pulsa «Probar exploración» con un reproductor activo.",
+    val isAccepted: Boolean? = null
+)
+
 data class NextAlarmInfo(
     val triggerTimeMillis: Long? = null,
     val formattedTime: String? = null,

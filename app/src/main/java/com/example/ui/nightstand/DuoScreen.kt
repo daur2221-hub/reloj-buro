@@ -27,6 +27,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Alarm
@@ -90,6 +91,7 @@ import com.example.model.DuoCardType
 import com.example.model.GeneralTimerState
 import com.example.model.LedEffectType
 import com.example.model.LyricsState
+import com.example.model.MediaQueueItem
 import com.example.model.MusicTrackState
 import com.example.model.NextAlarmInfo
 import com.example.model.WeatherCondition
@@ -135,6 +137,9 @@ fun DuoScreen(
     music: MusicTrackState,
     lyricsState: LyricsState,
     showLyricsView: Boolean,
+    showQueueView: Boolean = false,
+    queueItems: List<MediaQueueItem> = emptyList(),
+    queueStatusMessage: String = "La app de música no comparte su cola",
     musicLaunchError: String?,
     mediaVolume: Float,
     nextAlarm: NextAlarmInfo,
@@ -150,6 +155,8 @@ fun DuoScreen(
     onPreviousTrack: () -> Unit,
     onNextTrack: () -> Unit,
     onToggleLyricsView: () -> Unit,
+    onToggleQueueView: () -> Unit = {},
+    onSkipToQueueItem: (Long) -> Unit = {},
     onOpenMusicApp: () -> Unit,
     onSetMediaVolume: (Float) -> Unit,
     onOpenClockApp: () -> Unit,
@@ -345,6 +352,9 @@ fun DuoScreen(
                                 music = music,
                                 lyricsState = lyricsState,
                                 showLyricsView = showLyricsView,
+                                showQueueView = showQueueView,
+                                queueItems = queueItems,
+                                queueStatusMessage = queueStatusMessage,
                                 musicLaunchError = musicLaunchError,
                                 mediaVolume = mediaVolume,
                                 nextAlarm = nextAlarm,
@@ -359,6 +369,8 @@ fun DuoScreen(
                                 onPreviousTrack = onPreviousTrack,
                                 onNextTrack = onNextTrack,
                                 onToggleLyricsView = onToggleLyricsView,
+                                onToggleQueueView = onToggleQueueView,
+                                onSkipToQueueItem = onSkipToQueueItem,
                                 onOpenMusicApp = onOpenMusicApp,
                                 onSetMediaVolume = onSetMediaVolume,
                                 onOpenClockApp = onOpenClockApp,
@@ -480,6 +492,9 @@ fun DuoScreen(
                                 music = music,
                                 lyricsState = lyricsState,
                                 showLyricsView = showLyricsView,
+                                showQueueView = showQueueView,
+                                queueItems = queueItems,
+                                queueStatusMessage = queueStatusMessage,
                                 musicLaunchError = musicLaunchError,
                                 mediaVolume = mediaVolume,
                                 nextAlarm = nextAlarm,
@@ -494,6 +509,8 @@ fun DuoScreen(
                                 onPreviousTrack = onPreviousTrack,
                                 onNextTrack = onNextTrack,
                                 onToggleLyricsView = onToggleLyricsView,
+                                onToggleQueueView = onToggleQueueView,
+                                onSkipToQueueItem = onSkipToQueueItem,
                                 onOpenMusicApp = onOpenMusicApp,
                                 onSetMediaVolume = onSetMediaVolume,
                                 onOpenClockApp = onOpenClockApp,
@@ -547,6 +564,9 @@ private fun DuoCardBody(
     music: MusicTrackState,
     lyricsState: LyricsState,
     showLyricsView: Boolean,
+    showQueueView: Boolean = false,
+    queueItems: List<MediaQueueItem> = emptyList(),
+    queueStatusMessage: String = "La app de música no comparte su cola",
     musicLaunchError: String?,
     mediaVolume: Float,
     nextAlarm: NextAlarmInfo,
@@ -561,6 +581,8 @@ private fun DuoCardBody(
     onPreviousTrack: () -> Unit,
     onNextTrack: () -> Unit,
     onToggleLyricsView: () -> Unit,
+    onToggleQueueView: () -> Unit = {},
+    onSkipToQueueItem: (Long) -> Unit = {},
     onOpenMusicApp: () -> Unit,
     onSetMediaVolume: (Float) -> Unit,
     onOpenClockApp: () -> Unit,
@@ -759,70 +781,120 @@ private fun DuoCardBody(
                         }
                     }
 
-                    IconButton(
-                        onClick = onToggleLyricsView,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (showLyricsView) musicAccent.copy(alpha = 0.22f)
-                                else Color.White.copy(alpha = 0.06f)
-                            )
-                            .testTag("duo_music_lyrics_toggle")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (showLyricsView) Icons.Rounded.Equalizer else Icons.Rounded.Lyrics,
-                            contentDescription = if (showLyricsView) "Ver ecualizador" else "Ver letra",
-                            tint = if (showLyricsView) musicAccent else secondaryText,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        IconButton(
+                            onClick = onToggleQueueView,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (showQueueView) musicAccent.copy(alpha = 0.22f)
+                                    else Color.White.copy(alpha = 0.06f)
+                                )
+                                .testTag("duo_music_queue_toggle")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                contentDescription = if (showQueueView) "Ocultar cola" else "Ver cola",
+                                tint = if (showQueueView) musicAccent else secondaryText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onToggleLyricsView,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (showLyricsView) musicAccent.copy(alpha = 0.22f)
+                                    else Color.White.copy(alpha = 0.06f)
+                                )
+                                .testTag("duo_music_lyrics_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (showLyricsView) Icons.Rounded.Equalizer else Icons.Rounded.Lyrics,
+                                contentDescription = if (showLyricsView) "Ver ecualizador" else "Ver letra",
+                                tint = if (showLyricsView) musicAccent else secondaryText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
-                // Middle: light, airy translucent backdrop for Instagram-style lyrics or centered EQ
+                // Middle: scrollable queue (outside TrackSwipeBox to prevent gesture conflicts),
+                // or Instagram-style lyrics / centered EQ inside swipe-to-skip stage.
                 val duoLyricsBg = if (ambientMode == AmbientLightMode.NIGHT) Color(0x6E140303) else Color(0x520B1019)
-                TrackSwipeBox(
-                    onPrevious = onPreviousTrack,
-                    onNext = onNextTrack,
-                    onHorizontalLockChanged = onHorizontalLockChanged,
-                    swipeThreshold = 46.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .heightIn(min = 104.dp)
-                        .testTag("duo_music_stage_swipe_zone")
-                ) {
+                if (showQueueView) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .heightIn(min = 104.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(duoLyricsBg)
                             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .clickable(onClick = onOpenMusicApp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (showLyricsView) {
-                            InstagramLyricsView(
-                                lyricsState = lyricsState,
-                                positionMs = music.positionMs,
-                                durationMs = music.durationMs,
-                                primaryText = primaryText,
-                                secondaryText = secondaryText,
-                                accent = musicAccent,
-                                compact = true,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            EqWaveform(
-                                isPlaying = music.isPlaying,
-                                barColor = musicAccent,
-                                barCount = 14,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.75f)
-                                    .height(22.dp)
-                            )
+                        PlaybackQueueList(
+                            items = queueItems,
+                            emptyMessage = queueStatusMessage,
+                            primaryText = primaryText,
+                            secondaryText = secondaryText,
+                            accent = musicAccent,
+                            onSelectItem = onSkipToQueueItem,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                } else {
+                    TrackSwipeBox(
+                        onPrevious = onPreviousTrack,
+                        onNext = onNextTrack,
+                        onHorizontalLockChanged = onHorizontalLockChanged,
+                        swipeThreshold = 46.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .heightIn(min = 104.dp)
+                            .testTag("duo_music_stage_swipe_zone")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(duoLyricsBg)
+                                .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .clickable(onClick = onOpenMusicApp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (showLyricsView) {
+                                InstagramLyricsView(
+                                    lyricsState = lyricsState,
+                                    positionMs = music.positionMs,
+                                    durationMs = music.durationMs,
+                                    primaryText = primaryText,
+                                    secondaryText = secondaryText,
+                                    accent = musicAccent,
+                                    compact = true,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                EqWaveform(
+                                    isPlaying = music.isPlaying,
+                                    barColor = musicAccent,
+                                    barCount = 14,
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.75f)
+                                        .height(22.dp)
+                                )
+                            }
                         }
                     }
                 }

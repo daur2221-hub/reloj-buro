@@ -1,7 +1,5 @@
 package com.example.ui.components
 
-import android.graphics.BitmapFactory
-import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Build
 import android.os.SystemClock
@@ -48,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.rive.runtime.kotlin.RiveAnimationView
 import app.rive.runtime.kotlin.core.Alignment as RiveAlignment
 import app.rive.runtime.kotlin.core.Direction
+import app.rive.runtime.kotlin.core.File as RiveFile
 import app.rive.runtime.kotlin.core.Fit
 import app.rive.runtime.kotlin.core.Loop
 import app.rive.runtime.kotlin.core.RendererType
@@ -55,16 +54,15 @@ import com.example.model.AmbientLightMode
 import kotlinx.coroutines.delay
 
 /**
- * Monta Mini Alma usando exclusivamente el archivo Rive `mini_alma.riv` (`res/raw/mini_alma.riv`).
+ * Monta Mini Alma usando exclusivamente el `RiveFile` precargado en `MiniAlmaPreloader`.
  *
- * - Solo monta `RiveAnimationView` cuando `uiState.isRiveReady == true`.
- * - Mantiene la vista oculta con alpha 0 durante ~2.6 s al cargar para evitar el logo inicial de Rive,
- *   y luego aparece con un fade-in suave sin parpadeos.
- * - Mantiene la State Machine `MiniAlma` avanzando de forma continua mientras la tarjeta esté visible
- *   (usando `Choreographer` nativo de Rive + observer de lifecycle y reactivación si se detiene).
- * - Centra el artboard con `Fit.CONTAIN` y `RiveAlignment.CENTER` para que la luna nunca se corte.
- * - Envía etiquetas amables al encabezado y pie, sin nombres técnicos.
- * - Al bailar, fuerza `weather_mode = 0` antes de `state_mode = 1` para limpiar lentes, sol o lluvia.
+ * Reglas de 0.1.24 (sin cortina fija como mecanismo principal):
+ * - La vista `RiveAnimationView` NO se compone ni se monta hasta que `isMiniAlmaReady == true`
+ *   y el `RiveFile` ya tiene verificados `mini_alma_artboard` y `MiniAlma`.
+ * - Si al entrar ya está lista: aparece Mini Alma directa, sin GIF ni espera artificial.
+ * - Si aún no está lista: se muestra el GIF precargado (`carga_mini_alma.gif`) hasta que
+ *   termine la precarga real (con piso mínimo visual de 350 ms solo si tuvo que mostrarse
+ *   para evitar un parpadeo de 1 cuadro), y luego hace crossfade suave sin cuadro negro.
  */
 @Composable
 fun MiniAlmaAvatar(
@@ -75,13 +73,15 @@ fun MiniAlmaAvatar(
     accent: Color,
     onRiveReadyChanged: (ready: Boolean, assetMissing: Boolean, errorReason: String?) -> Unit,
     modifier: Modifier = Modifier,
-    showHeaderFooter: Boolean = true
+    showHeaderFooter: Boolean = true,
+    entrySource: String = "Duo"
 ) {
     val context = LocalContext.current
 
     val preloadedRawResId by MiniAlmaPreloader.rawResId.collectAsStateWithLifecycle()
     val preloadedGifResId by MiniAlmaPreloader.loadingGifResId.collectAsStateWithLifecycle()
-    val isPreloaderRiveReady by MiniAlmaPreloader.isRiveInitialized.collectAsStateWithLifecycle()
+    val isPreloaderReady by MiniAlmaPreloader.isMiniAlmaReady.collectAsStateWithLifecycle()
+    val isPreloaderAssetMissing by MiniAlmaPreloader.isAssetMissing.collectAsStateWithLifecycle()
     val preloaderError by MiniAlmaPreloader.initError.collectAsStateWithLifecycle()
 
     val fallbackRawResId = remember(context) {
@@ -102,66 +102,71 @@ fun MiniAlmaAvatar(
     val loadingGifResId = if (preloadedGifResId != 0) preloadedGifResId else fallbackGifResId
 
     var localRuntimeError by remember { mutableStateOf<String?>(null) }
-    var isRiveViewMounted by remember(rawResId) { mutableStateOf(false) }
-    var isRiveRevealed by remember(rawResId) { mutableStateOf(false) }
-    var isLoadingGifVisible by remember(rawResId) { mutableStateOf(false) }
-    var loadingGifFailed by remember(rawResId) { mutableStateOf(false) }
-    var gifShownAtMs by remember(rawResId) { mutableLongStateOf(0L) }
 
-    // Asegura precarga/inicialización si no ocurrió aún desde MainActivity.
-    LaunchedEffect(rawResId, isPreloaderRiveReady, preloaderError) {
-        if (rawResId == 0) {
-            localRuntimeError = null
-            onRiveReadyChanged(false, true, "Falta el archivo de animación")
-            return@LaunchedEffect
+    val readyFile: RiveFile? = if (isPreloaderReady) MiniAlmaPreloader.preloadedRiveFile else null
+    val wasReadyOnFirstFrame = remember { readyFile != null }
+
+    // Si ya estaba lista en el primer frame, se muestra directa sin GIF ni espera.
+    var shouldShowRive by remember { mutableStateOf(wasReadyOnFirstFrame) }
+    var gifShownAtMs by remember { mutableLongStateOf(0L) }
+    var entryLogged by remember { mutableStateOf(false) }
+
+    // Asegura precarga/reintento si por algún motivo aún no arrancó o falló antes.
+    LaunchedEffect(Unit) {
+        if (!entryLogged) {
+            entryLogged = true
+            MiniAlmaPreloader.recordSurfaceEntry(source = entrySource, showedDirect = wasReadyOnFirstFrame)
         }
         MiniAlmaPreloader.preload(context.applicationContext)
-        if (isPreloaderRiveReady) {
-            localRuntimeError = null
-            onRiveReadyChanged(true, false, null)
-            return@LaunchedEffect
-        }
-        val initResult = MiniAlmaPreloader.ensureRiveInitialized(context.applicationContext)
-        if (initResult.isSuccess) {
-            localRuntimeError = null
-            onRiveReadyChanged(true, false, null)
-        } else {
-            val message = preloaderError
-                ?: initResult.exceptionOrNull()?.localizedMessage
-                ?: "No se pudo iniciar la animación"
-            localRuntimeError = message
-            onRiveReadyChanged(false, false, message)
+        if (!isPreloaderReady) {
+            MiniAlmaPreloader.retryIfNeeded(context.applicationContext)
         }
     }
 
-    // Marca el instante exacto en que el GIF ya está visible en pantalla.
-    LaunchedEffect(isLoadingGifVisible, rawResId) {
-        if (isLoadingGifVisible && gifShownAtMs == 0L) {
-            gifShownAtMs = SystemClock.elapsedRealtime()
+    // Propaga estado real al ViewModel de Mini Alma.
+    LaunchedEffect(isPreloaderReady, isPreloaderAssetMissing, preloaderError, rawResId) {
+        when {
+            rawResId == 0 || isPreloaderAssetMissing -> {
+                localRuntimeError = null
+                onRiveReadyChanged(false, true, "Falta el archivo de animación")
+            }
+            isPreloaderReady && MiniAlmaPreloader.preloadedRiveFile != null -> {
+                localRuntimeError = null
+                onRiveReadyChanged(true, false, null)
+            }
+            preloaderError != null -> {
+                localRuntimeError = preloaderError
+                onRiveReadyChanged(false, false, preloaderError)
+            }
+            else -> {
+                localRuntimeError = null
+                onRiveReadyChanged(false, false, null)
+            }
         }
     }
 
-    // La cortina (~2.6 s) cuenta desde que el GIF se ve en pantalla (nunca antes).
-    // Si .riv ya está montado antes, respeta solo el restante de los 2.6 s;
-    // si .riv tarda más, el GIF sigue visible hasta que .riv esté listo.
-    LaunchedEffect(isRiveViewMounted, isLoadingGifVisible, loadingGifFailed, rawResId, loadingGifResId) {
-        if (isRiveRevealed) return@LaunchedEffect
-        val gifSettled = isLoadingGifVisible || loadingGifFailed || loadingGifResId == 0
-        if (!gifSettled || !isRiveViewMounted) return@LaunchedEffect
-        val elapsedMs = if (gifShownAtMs > 0L) {
-            (SystemClock.elapsedRealtime() - gifShownAtMs).coerceAtLeast(0L)
-        } else {
-            0L
+    // Cuando el archivo termina de cargarse después de haber mostrado el GIF,
+    // respeta únicamente un mínimo visual de 350 ms para evitar parpadeo de 1 frame.
+    LaunchedEffect(isPreloaderReady, readyFile, gifShownAtMs) {
+        if (shouldShowRive) return@LaunchedEffect
+        if (isPreloaderReady && readyFile != null) {
+            if (gifShownAtMs > 0L) {
+                val elapsedMs = (SystemClock.elapsedRealtime() - gifShownAtMs).coerceAtLeast(0L)
+                val remainingMs = (MiniAlmaRiveContract.GIF_MIN_DISPLAY_MS - elapsedMs).coerceAtLeast(0L)
+                if (remainingMs > 0L) {
+                    delay(remainingMs)
+                }
+                MiniAlmaPreloader.recordGifTransitionToRive(
+                    (SystemClock.elapsedRealtime() - gifShownAtMs).coerceAtLeast(0L)
+                )
+            }
+            shouldShowRive = true
         }
-        val remainingMs = (MiniAlmaRiveContract.RIVE_SPLASH_HIDE_MS - elapsedMs).coerceAtLeast(0L)
-        if (remainingMs > 0L) {
-            delay(remainingMs)
-        }
-        isRiveRevealed = true
     }
 
-    val isAssetUnavailable = rawResId == 0 || uiState.isAssetMissing || localRuntimeError != null
-    val showLoadingOverlay = !isAssetUnavailable && !isRiveRevealed
+    val isAssetUnavailable = rawResId == 0 || isPreloaderAssetMissing || localRuntimeError != null
+    val canMountRive = !isAssetUnavailable && shouldShowRive && readyFile != null
+    val showLoadingOverlay = !isAssetUnavailable && !canMountRive
 
     val baseContainerAlpha = when (ambientMode) {
         AmbientLightMode.SLEEP -> 0.42f
@@ -169,8 +174,8 @@ fun MiniAlmaAvatar(
         AmbientLightMode.NORMAL -> 1.0f
     }
     val riveVisibilityAlpha by animateFloatAsState(
-        targetValue = if (isRiveRevealed) baseContainerAlpha else 0f,
-        animationSpec = tween(durationMillis = MiniAlmaRiveContract.REVEAL_FADE_MS),
+        targetValue = if (canMountRive) baseContainerAlpha else 0f,
+        animationSpec = tween(durationMillis = if (wasReadyOnFirstFrame) 120 else MiniAlmaRiveContract.REVEAL_FADE_MS),
         label = "mini_alma_reveal_alpha"
     )
     val loadingOverlayAlpha by animateFloatAsState(
@@ -208,7 +213,7 @@ fun MiniAlmaAvatar(
                 Text(
                     text = when {
                         uiState.isQaOverrideActive -> "Modo prueba"
-                        uiState.isRiveReady && !isRiveRevealed -> "Preparando…"
+                        showLoadingOverlay -> "Preparando…"
                         else -> uiState.badgeText
                     },
                     style = MaterialTheme.typography.labelMedium,
@@ -227,13 +232,11 @@ fun MiniAlmaAvatar(
             contentAlignment = Alignment.Center
         ) {
             if (!isAssetUnavailable) {
-                if (uiState.isRiveReady) {
-                    // Mantiene la vista montada a alpha 0 mientras el GIF está visible para evitar el logo de Rive.
+                // La vista Rive SOLO se compone cuando el archivo pre-cargado ya está listo.
+                if (canMountRive && readyFile != null) {
                     RiveMiniAlmaSurface(
-                        rawResId = rawResId,
+                        riveFile = readyFile,
                         uiState = uiState,
-                        isRevealed = isRiveRevealed,
-                        onMounted = { isRiveViewMounted = true },
                         onRuntimeError = { reason ->
                             localRuntimeError = reason
                             onRiveReadyChanged(false, false, reason)
@@ -245,7 +248,8 @@ fun MiniAlmaAvatar(
                     )
                 }
 
-                if (loadingOverlayAlpha > 0.02f) {
+                // El GIF solo aparece si el .riv aún no estaba listo (o durante el crossfade).
+                if (showLoadingOverlay || (!wasReadyOnFirstFrame && loadingOverlayAlpha > 0.02f)) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
@@ -257,8 +261,12 @@ fun MiniAlmaAvatar(
                         if (loadingGifResId != 0) {
                             MiniAlmaLoadingGif(
                                 resId = loadingGifResId,
-                                onVisible = { isLoadingGifVisible = true },
-                                onFailed = { loadingGifFailed = true },
+                                onVisible = {
+                                    if (gifShownAtMs == 0L) {
+                                        gifShownAtMs = SystemClock.elapsedRealtime()
+                                    }
+                                },
+                                onFailed = { /* mantiene texto de espera */ },
                                 modifier = Modifier
                                     .weight(1f, fill = false)
                                     .sizeIn(maxWidth = 112.dp, maxHeight = 112.dp)
@@ -295,16 +303,16 @@ fun MiniAlmaAvatar(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = if (uiState.isRiveReady && !isRiveRevealed) "Un momento…" else uiState.statusText,
+                    text = if (showLoadingOverlay) "Un momento…" else uiState.statusText,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
                     color = primaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!uiState.isRiveReady && uiState.errorReason != null) {
+                if (isAssetUnavailable && (localRuntimeError ?: uiState.errorReason) != null) {
                     Text(
-                        text = uiState.errorReason,
+                        text = localRuntimeError ?: uiState.errorReason.orEmpty(),
                         style = MaterialTheme.typography.labelSmall,
                         color = secondaryText,
                         maxLines = 2,
@@ -331,10 +339,8 @@ private fun ensureMiniAlmaPlaying(view: RiveAnimationView) {
 
 @Composable
 private fun RiveMiniAlmaSurface(
-    rawResId: Int,
+    riveFile: RiveFile,
     uiState: MiniAlmaUiState,
-    isRevealed: Boolean,
-    onMounted: () -> Unit,
     onRuntimeError: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -363,14 +369,6 @@ private fun RiveMiniAlmaSurface(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    // Al revelarse tras la carga inicial, asegura que el loop nativo siga avanzando (respirar/balancearse).
-    LaunchedEffect(isRevealed, riveViewRef) {
-        val view = riveViewRef ?: return@LaunchedEffect
-        if (isRevealed) {
-            runCatching { ensureMiniAlmaPlaying(view) }
         }
     }
 
@@ -420,19 +418,20 @@ private fun RiveMiniAlmaSurface(
         factory = { viewContext ->
             // NO llamar setBackgroundColor ni setBackground en RiveAnimationView:
             // hereda de TextureView y Android lanza UnsupportedOperationException.
-            // Usar RendererType.Canvas asegura fondo realmente transparente (PorterDuff.CLEAR)
-            // sobre el cielo de la tarjeta, y RiveTextureView ya configura isOpaque = false.
+            // RendererType.Canvas garantiza transparencia real (PorterDuff.CLEAR).
             val view = RiveAnimationView.Builder(viewContext)
                 .setRendererType(RendererType.Canvas)
                 .build()
             runCatching {
-                view.setRiveResource(
-                    resId = rawResId,
+                view.setRiveFile(
+                    file = riveFile,
                     artboardName = MiniAlmaRiveContract.ARTBOARD_NAME,
                     stateMachineName = MiniAlmaRiveContract.STATE_MACHINE_NAME,
+                    autoplay = false,
+                    autoBind = false,
                     fit = Fit.CONTAIN,
                     alignment = RiveAlignment.CENTER,
-                    autoplay = false
+                    loop = Loop.AUTO
                 )
                 view.setNumberState(
                     MiniAlmaRiveContract.STATE_MACHINE_NAME,
@@ -444,8 +443,6 @@ private fun RiveMiniAlmaSurface(
                     MiniAlmaRiveContract.INPUT_STATE_MODE,
                     uiState.stateModeValue.toFloat()
                 )
-                // Un solo arranque explícito de la State Machine con settleInitialState = false
-                // para evitar doble registro y mantener el balanceo/respiración continuo.
                 view.play(
                     MiniAlmaRiveContract.STATE_MACHINE_NAME,
                     Loop.AUTO,
@@ -456,15 +453,13 @@ private fun RiveMiniAlmaSurface(
                 lastAppliedWeather = uiState.weatherModeValue
                 lastAppliedState = uiState.stateModeValue
                 riveViewRef = view
-                onMounted()
             }.onFailure { err ->
-                onRuntimeError(err.localizedMessage ?: "Error cargando animación de Mini Alma")
+                onRuntimeError(err.localizedMessage ?: "Error montando animación de Mini Alma")
             }
             view
         },
         update = { view ->
             runCatching {
-                // Solo envía inputs si realmente cambiaron, evitando reiniciar o frenar el controlador.
                 if (lastAppliedWeather != uiState.weatherModeValue) {
                     view.setNumberState(
                         MiniAlmaRiveContract.STATE_MACHINE_NAME,

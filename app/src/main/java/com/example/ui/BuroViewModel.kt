@@ -15,6 +15,7 @@ import android.media.ToneGenerator
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -52,12 +53,15 @@ import com.example.model.LedEffectSpeed
 import com.example.model.LedEffectType
 import com.example.model.LightResponseSpeed
 import com.example.model.LyricsState
+import com.example.model.MediaBrowserProbeResult
+import com.example.model.MediaQueueItem
 import com.example.model.MusicLightPalette
 import com.example.model.MusicLightStyle
 import com.example.model.NextAlarmInfo
 import com.example.model.PermissionStatusSnapshot
 import com.example.model.SettingsTab
 import com.example.model.WeatherData
+import com.example.ui.components.calculateBurnInOffset
 import com.example.service.BuroDreamService
 import com.example.service.DockMonitorService
 import com.example.service.SunriseAlarmReceiver
@@ -178,6 +182,9 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private val _showLyricsView = MutableStateFlow(false)
     val showLyricsView: StateFlow<Boolean> = _showLyricsView.asStateFlow()
 
+    private val _showQueueView = MutableStateFlow(false)
+    val showQueueView: StateFlow<Boolean> = _showQueueView.asStateFlow()
+
     private val _musicLaunchError = MutableStateFlow<String?>(null)
     val musicLaunchError: StateFlow<String?> = _musicLaunchError.asStateFlow()
 
@@ -193,6 +200,9 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private val _isAntiBurnInEngaged = MutableStateFlow(false)
     val isAntiBurnInEngaged: StateFlow<Boolean> = _isAntiBurnInEngaged.asStateFlow()
 
+    private val _isBurnInShiftPaused = MutableStateFlow(false)
+    val isBurnInShiftPaused: StateFlow<Boolean> = _isBurnInShiftPaused.asStateFlow()
+
     private var ledTimerJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var generalTimerJob: Job? = null
@@ -201,6 +211,8 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private var lyricsFetchJob: Job? = null
     private var burnInTestJob: Job? = null
     private var burnInInactivityJob: Job? = null
+    private var burnInShiftPauseJob: Job? = null
+    private var lastInteractionElapsedMs = 0L
     private var hasInitializedDuoCard = false
     private var userManuallyDisconnectedBle = false
     private var lastAutoReconnectAttemptMs = 0L
@@ -214,6 +226,11 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     val currentLux: StateFlow<Float?> = ambientLightController.currentLux
     val hasLightSensor: StateFlow<Boolean> = ambientLightController.hasLightSensor
     val musicState = mediaRepo.trackState
+    val queueItems: StateFlow<List<MediaQueueItem>> = mediaRepo.queueItems
+    val activeQueueId: StateFlow<Long> = mediaRepo.activeQueueId
+    val queueStatusMessage: StateFlow<String> = mediaRepo.queueStatusMessage
+    val mediaBrowserProbeResult: StateFlow<MediaBrowserProbeResult> = mediaRepo.browserProbeResult
+    val isProbingMediaBrowser: StateFlow<Boolean> = mediaRepo.isProbingBrowser
     val isRealAudioActive: StateFlow<Boolean> = musicLightReactor.isRealAudioActive
     val musicReactorStatus: StateFlow<String> = musicLightReactor.modeStatusText
     val otaStatus: StateFlow<OtaStatus> = otaRepo.status
@@ -352,6 +369,10 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         refreshAlarm()
         refreshWeather(requireLive = false)
         attemptAutoReconnectBleIfNeeded(forceImmediate = true)
+        if (settings.value.burnInMode != BurnInMode.OFF) {
+            val elapsed = SystemClock.elapsedRealtime() - lastInteractionElapsedMs
+            _isBurnInShiftPaused.value = lastInteractionElapsedMs != 0L && elapsed < 10_000L
+        }
         scheduleAntiBurnInEngagement(resetIfEngaged = false, logPauseIfEngaged = false)
     }
 
@@ -367,6 +388,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     fun onForegroundStopped() {
         ambientLightController.stop()
         burnInInactivityJob?.cancel()
+        burnInShiftPauseJob?.cancel()
         _isAntiBurnInEngaged.value = false
     }
 
@@ -456,6 +478,22 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun registerUserInteraction() {
         ambientLightController.registerUserInteraction()
+        val s = settings.value
+        lastInteractionElapsedMs = SystemClock.elapsedRealtime()
+        if (s.burnInMode != BurnInMode.OFF && !_isSettingsOpen.value && s.isSetupCompleted) {
+            if (!_isBurnInShiftPaused.value) {
+                _isBurnInShiftPaused.value = true
+                AppDiagnosticLogger.logInfo(
+                    "Anti-quemadura",
+                    "Desplazamiento pausado por interacción; retomará al siguiente minuto."
+                )
+            }
+            burnInShiftPauseJob?.cancel()
+            burnInShiftPauseJob = viewModelScope.launch {
+                delay(10_000L)
+                _isBurnInShiftPaused.value = false
+            }
+        }
         scheduleAntiBurnInEngagement(resetIfEngaged = true, logPauseIfEngaged = true)
     }
 
@@ -845,8 +883,23 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     fun skipNext() = mediaRepo.skipToNext()
     fun skipPrevious() = mediaRepo.skipToPrevious()
     fun toggleLyricsView() {
-        _showLyricsView.value = !_showLyricsView.value
+        val next = !_showLyricsView.value
+        _showLyricsView.value = next
+        if (next) _showQueueView.value = false
     }
+
+    fun toggleQueueView() {
+        val next = !_showQueueView.value
+        _showQueueView.value = next
+        if (next) {
+            _showLyricsView.value = false
+            mediaRepo.logQueueSnapshot()
+        }
+    }
+
+    fun skipToQueueItem(queueId: Long) = mediaRepo.skipToQueueItem(queueId)
+
+    fun runMediaBrowserProbe() = mediaRepo.probeActiveMediaBrowser()
 
     fun setMediaVolume(fraction: Float) {
         val am = audioManager ?: return
@@ -1547,11 +1600,23 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         _minuteOfDay.value = currentMinuteOfDay()
         val nextTick = _minuteTick.value + 1L
         _minuteTick.value = nextTick
-        if (_isAntiBurnInEngaged.value && settings.value.burnInMode != BurnInMode.OFF && nextTick % 10L == 0L) {
-            AppDiagnosticLogger.logInfo(
-                "Anti-quemadura",
-                "Turno de desplazamiento activo (#$nextTick, modo ${ambientMode.value.name})."
-            )
+        val s = settings.value
+        if (!_isSettingsOpen.value && s.isSetupCompleted && s.burnInMode != BurnInMode.OFF) {
+            val elapsedSinceTouch = SystemClock.elapsedRealtime() - lastInteractionElapsedMs
+            val shiftActive = lastInteractionElapsedMs == 0L || elapsedSinceTouch >= 10_000L
+            _isBurnInShiftPaused.value = !shiftActive
+            if (shiftActive) {
+                val offset = calculateBurnInOffset(nextTick, s.burnInMode, isEngaged = true)
+                AppDiagnosticLogger.logInfo(
+                    "Anti-quemadura",
+                    "Desplazamiento #$nextTick aplicado: (${offset.x}, ${offset.y}) px (modo ${ambientMode.value.name})."
+                )
+            } else {
+                AppDiagnosticLogger.logInfo(
+                    "Anti-quemadura",
+                    "Desplazamiento #$nextTick omitido por interacción reciente."
+                )
+            }
         }
         refreshAlarm()
     }

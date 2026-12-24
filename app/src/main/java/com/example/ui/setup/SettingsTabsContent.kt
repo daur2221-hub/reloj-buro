@@ -82,8 +82,10 @@ import com.example.model.ClockFontStyle
 import com.example.model.ClockFontWeightOption
 import com.example.model.ClockSizeOption
 import com.example.model.DockDiagnosticsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.LedColorCalibration
 import com.example.model.LightResponseSpeed
+import com.example.model.MediaBrowserProbeResult
 import com.example.model.MusicLightPalette
 import com.example.model.MusicLightStyle
 import com.example.model.MusicTrackState
@@ -92,6 +94,7 @@ import com.example.model.PermissionStatusSnapshot
 import com.example.model.SettingsTab
 import com.example.model.WeatherData
 import com.example.ui.components.BurnInMagnifiedPreview
+import com.example.ui.components.MiniAlmaPreloader
 import com.example.ui.nightstand.resolveClockFontFamily
 import com.example.ui.nightstand.resolveClockFontWeight
 import com.example.ui.nightstand.resolveClockTextColor
@@ -116,6 +119,8 @@ fun SettingsTabBody(
     isWeatherLoading: Boolean,
     music: MusicTrackState,
     musicReactorStatus: String,
+    mediaBrowserProbeResult: MediaBrowserProbeResult = MediaBrowserProbeResult(),
+    isProbingMediaBrowser: Boolean = false,
     nextAlarm: NextAlarmInfo,
     bleConnectionState: BleConnectionState,
     bleDevices: List<BleDiscoveredDevice>,
@@ -142,6 +147,7 @@ fun SettingsTabBody(
     onSelectSleepTimeout: (Int) -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
     onRefreshMediaSession: () -> Unit,
+    onRunMediaBrowserProbe: () -> Unit = {},
     onRequestRecordAudioPermission: () -> Unit,
     onUpdateMusicLightConfig: (MusicLightPalette, MusicLightStyle, Float) -> Unit,
     onRequestBlePermissions: () -> Unit,
@@ -786,6 +792,73 @@ fun SettingsTabBody(
                 )
             }
 
+            SetupSectionCard(title = "Sonda legal MediaBrowser (solo diagnóstico)") {
+                Text(
+                    text = "Consulta la API pública android.media.browse.MediaBrowser del reproductor activo sin credenciales ni APIs no oficiales.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BuroMuted
+                )
+                OutlinedButton(
+                    onClick = onRunMediaBrowserProbe,
+                    enabled = !isProbingMediaBrowser,
+                    border = BorderStroke(1.dp, BuroAmber.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .testTag("media_browser_probe_button")
+                ) {
+                    Text(
+                        text = if (isProbingMediaBrowser) "Probando…" else "Probar exploración",
+                        color = BuroAmber
+                    )
+                }
+                DiagnosticStatusLine(
+                    label = "Resultado",
+                    value = mediaBrowserProbeResult.status,
+                    isOk = mediaBrowserProbeResult.isAccepted == true
+                )
+                if (!mediaBrowserProbeResult.packageName.isNullOrBlank()) {
+                    DiagnosticStatusLine(
+                        label = "Paquete",
+                        value = mediaBrowserProbeResult.packageName,
+                        isOk = true
+                    )
+                }
+                if (!mediaBrowserProbeResult.rootId.isNullOrBlank()) {
+                    DiagnosticStatusLine(
+                        label = "rootId",
+                        value = mediaBrowserProbeResult.rootId,
+                        isOk = true
+                    )
+                }
+                if (mediaBrowserProbeResult.itemCount != null) {
+                    DiagnosticStatusLine(
+                        label = "Elementos raíz",
+                        value = "${mediaBrowserProbeResult.itemCount}",
+                        isOk = mediaBrowserProbeResult.itemCount > 0
+                    )
+                }
+                Text(
+                    text = mediaBrowserProbeResult.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BuroMuted
+                )
+                if (mediaBrowserProbeResult.sampleTitles.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        mediaBrowserProbeResult.sampleTitles.forEach { sample ->
+                            Text(
+                                text = "• $sample",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = BuroIvory.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             SetupSectionCard(title = "Luces al ritmo de la música") {
                 PermissionActionRow(
                     label = "Audio del sistema (Visualizer / micrófono)",
@@ -1089,6 +1162,7 @@ fun SettingsTabBody(
 
             SetupSectionCard(title = "Diagnóstico en vivo") {
                 val liveIsLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val miniAlmaSnap by MiniAlmaPreloader.snapshot.collectAsStateWithLifecycle()
                 DiagnosticStatusLine("Servicio monitor", if (dockDiagnostics.isServiceRunning) "Activo" else "Detenido", dockDiagnostics.isServiceRunning)
                 DiagnosticStatusLine("Cargador conectado", if (dockDiagnostics.isCharging) "Sí" else "No", dockDiagnostics.isCharging)
                 DiagnosticStatusLine("Orientación sistema", if (liveIsLandscape) "Horizontal" else "Vertical", liveIsLandscape)
@@ -1111,6 +1185,21 @@ fun SettingsTabBody(
                 DiagnosticStatusLine("Pantalla completa (fullScreenIntent)", if (dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission) "Concedido" else "Falta", dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission)
                 DiagnosticStatusLine("Protector DreamService", if (permissions.isDreamServiceEnabled) "Activo" else "No elegido", permissions.isDreamServiceEnabled)
                 DiagnosticStatusLine("Sin ahorro de batería", if (dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations) "Sí" else "Falta", dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations)
+                DiagnosticStatusLine(
+                    "Mini Alma (.riv precargado)",
+                    when {
+                        miniAlmaSnap.isReady -> "Lista (${miniAlmaSnap.rivLoadDurationMs ?: 0} ms)"
+                        miniAlmaSnap.isAssetMissing -> "Falta recurso"
+                        miniAlmaSnap.errorMessage != null -> "Error"
+                        else -> "Cargando…"
+                    },
+                    miniAlmaSnap.isReady
+                )
+                Text(
+                    text = "Última apertura Mini Alma: ${miniAlmaSnap.lastEntrySummary}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BuroMuted
+                )
                 Text(
                     text = "Último evento: ${dockDiagnostics.lastChargerEvent}",
                     style = MaterialTheme.typography.bodyMedium,

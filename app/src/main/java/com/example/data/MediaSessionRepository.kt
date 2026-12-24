@@ -7,13 +7,20 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadata
+import android.media.browse.MediaBrowser
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
+import com.example.model.MediaBrowserProbeResult
+import com.example.model.MediaQueueItem
 import com.example.model.MusicTrackState
 import com.example.service.BuroNotificationListener
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +44,26 @@ class MediaSessionRepository(private val context: Context) {
     private val _trackState = MutableStateFlow(sampleTrackState(hasAccess = false))
     val trackState: StateFlow<MusicTrackState> = _trackState.asStateFlow()
 
+    private val _queueItems = MutableStateFlow<List<MediaQueueItem>>(emptyList())
+    val queueItems: StateFlow<List<MediaQueueItem>> = _queueItems.asStateFlow()
+
+    private val _activeQueueId = MutableStateFlow(MediaSession.QueueItem.UNKNOWN_ID.toLong())
+    val activeQueueId: StateFlow<Long> = _activeQueueId.asStateFlow()
+
+    private val _queueStatusMessage = MutableStateFlow("La app de música no comparte su cola")
+    val queueStatusMessage: StateFlow<String> = _queueStatusMessage.asStateFlow()
+
+    private val _browserProbeResult = MutableStateFlow(MediaBrowserProbeResult())
+    val browserProbeResult: StateFlow<MediaBrowserProbeResult> = _browserProbeResult.asStateFlow()
+
+    private val _isProbingBrowser = MutableStateFlow(false)
+    val isProbingBrowser: StateFlow<Boolean> = _isProbingBrowser.asStateFlow()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeBrowser: MediaBrowser? = null
+    private var browserProbeTimeoutRunnable: Runnable? = null
+    private var lastLoggedQueueSignature: String? = null
+
     private var activeController: MediaController? = null
     private var isListenerRegistered = false
 
@@ -47,6 +74,14 @@ class MediaSessionRepository(private val context: Context) {
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             syncFromActiveController()
+        }
+
+        override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) {
+            syncQueueFromController(activeController, forceLog = false)
+        }
+
+        override fun onQueueTitleChanged(title: CharSequence?) {
+            syncQueueFromController(activeController, forceLog = false)
         }
 
         override fun onSessionDestroyed() {
@@ -104,6 +139,7 @@ class MediaSessionRepository(private val context: Context) {
     }
 
     fun stopObserving() {
+        disconnectActiveBrowser()
         runCatching { activeController?.unregisterCallback(controllerCallback) }
         activeController = null
         if (isListenerRegistered) {
@@ -156,6 +192,9 @@ class MediaSessionRepository(private val context: Context) {
             } else {
                 sampleTrackState(hasAccess = hasAccess)
             }
+            _queueItems.value = emptyList()
+            _activeQueueId.value = MediaSession.QueueItem.UNKNOWN_ID.toLong()
+            _queueStatusMessage.value = "La app de música no comparte su cola"
             return
         }
 
@@ -185,10 +224,303 @@ class MediaSessionRepository(private val context: Context) {
                 hasNotificationAccess = hasAccess,
                 activePackage = controller.packageName
             )
+            syncQueueFromController(controller, forceLog = false)
         }.onFailure { err ->
             AppDiagnosticLogger.logError("Música", "Error leyendo metadatos multimedia", err)
             activeController = null
             _trackState.value = sampleTrackState(hasAccess = hasAccess)
+            _queueItems.value = emptyList()
+            _activeQueueId.value = MediaSession.QueueItem.UNKNOWN_ID.toLong()
+            _queueStatusMessage.value = "La app de música no comparte su cola"
+        }
+    }
+
+    fun logQueueSnapshot() {
+        syncQueueFromController(activeController, forceLog = true)
+    }
+
+    private fun syncQueueFromController(controller: MediaController?, forceLog: Boolean) {
+        if (controller == null) {
+            _queueItems.value = emptyList()
+            _activeQueueId.value = MediaSession.QueueItem.UNKNOWN_ID.toLong()
+            _queueStatusMessage.value = "La app de música no comparte su cola"
+            if (forceLog) {
+                AppDiagnosticLogger.logInfo("Cola", "Sin controlador activo (cola=0).")
+            }
+            return
+        }
+        val pkg = controller.packageName ?: "desconocido"
+        val rawQueue = runCatching { controller.queue }.getOrNull()
+        val activeId = runCatching {
+            controller.playbackState?.activeQueueItemId ?: MediaSession.QueueItem.UNKNOWN_ID.toLong()
+        }.getOrDefault(MediaSession.QueueItem.UNKNOWN_ID.toLong())
+
+        _activeQueueId.value = activeId
+
+        val items = rawQueue.orEmpty().mapIndexed { index, qi ->
+            val desc = qi.description
+            val title = desc?.title?.toString()?.takeIf { it.isNotBlank() } ?: "Pista ${index + 1}"
+            val artist = desc?.subtitle?.toString()?.takeIf { it.isNotBlank() }
+                ?: desc?.description?.toString()?.takeIf { it.isNotBlank() }
+                ?: ""
+            MediaQueueItem(
+                queueId = qi.queueId,
+                title = title,
+                artist = artist,
+                isActive = activeId != MediaSession.QueueItem.UNKNOWN_ID.toLong() && qi.queueId == activeId
+            )
+        }
+
+        _queueItems.value = items
+        _queueStatusMessage.value = if (items.isEmpty()) {
+            "La app de música no comparte su cola"
+        } else {
+            "${items.size} en cola"
+        }
+
+        val signature = "$pkg|${items.size}|$activeId|${items.firstOrNull()?.title.orEmpty()}"
+        if (forceLog || signature != lastLoggedQueueSignature) {
+            lastLoggedQueueSignature = signature
+            val msg = "Cola real de $pkg: ${items.size} elementos (activeId=$activeId)."
+            Log.i("MediaSessionRepo", msg)
+            AppDiagnosticLogger.logInfo("Cola", msg)
+        }
+    }
+
+    fun skipToQueueItem(queueId: Long) {
+        val controller = activeController
+        if (controller == null) {
+            AppDiagnosticLogger.logInfo("Cola", "No hay sesión activa para skipToQueueItem($queueId).")
+            return
+        }
+        val pkg = controller.packageName ?: "desconocido"
+        runCatching {
+            controller.transportControls.skipToQueueItem(queueId)
+            AppDiagnosticLogger.logInfo("Cola", "skipToQueueItem($queueId) enviado a $pkg.")
+        }.onFailure { err ->
+            AppDiagnosticLogger.logError("Cola", "Error en skipToQueueItem($queueId) para $pkg", err)
+        }
+    }
+
+    /**
+     * Sonda diagnóstica 100 % pública/legal usando `android.media.browse.MediaBrowser`.
+     * No usa APIs privadas, scraping ni credenciales. Solo intenta conectarse al
+     * `MediaBrowserService` del paquete activo, lee `rootId` y cuenta los hijos de primer nivel.
+     */
+    fun probeActiveMediaBrowser() {
+        if (_isProbingBrowser.value) return
+        if (activeController == null && hasNotificationListenerAccess()) {
+            refreshSessions()
+        }
+        val pkg = activeController?.packageName ?: _trackState.value.activePackage
+        if (pkg.isNullOrBlank()) {
+            val result = MediaBrowserProbeResult(
+                status = "Sin reproductor activo",
+                detail = "Reproduce algo en tu app de música y vuelve a probar.",
+                isAccepted = false
+            )
+            _browserProbeResult.value = result
+            AppDiagnosticLogger.logInfo("MediaBrowser", "Sonda omitida: sin paquete multimedia activo.")
+            return
+        }
+
+        val serviceIntent = Intent("android.media.browse.MediaBrowserService").setPackage(pkg)
+        val resolved = runCatching {
+            context.packageManager.queryIntentServices(serviceIntent, 0)
+        }.onFailure { err ->
+            AppDiagnosticLogger.logError("MediaBrowser", "Error consultando MediaBrowserService para $pkg", err)
+        }.getOrNull().orEmpty().firstOrNull()
+
+        if (resolved?.serviceInfo == null) {
+            val result = MediaBrowserProbeResult(
+                status = "Sin servicio MediaBrowserService",
+                packageName = pkg,
+                detail = "El paquete no declara MediaBrowserService accesible.",
+                isAccepted = false
+            )
+            _browserProbeResult.value = result
+            AppDiagnosticLogger.logInfo("MediaBrowser", "$pkg no declara MediaBrowserService visible.")
+            return
+        }
+
+        val component = ComponentName(resolved.serviceInfo.packageName, resolved.serviceInfo.name)
+        disconnectActiveBrowser()
+        _isProbingBrowser.value = true
+        _browserProbeResult.value = MediaBrowserProbeResult(
+            status = "Conectando…",
+            packageName = pkg,
+            serviceName = component.shortClassName,
+            detail = "Probando conexión legal con ${component.shortClassName}…"
+        )
+        AppDiagnosticLogger.logInfo("MediaBrowser", "Iniciando sonda legal en $pkg (${component.flattenToShortString()}).")
+
+        mainHandler.post {
+            var completed = false
+            val finishProbe: (MediaBrowserProbeResult) -> Unit = { res ->
+                if (!completed) {
+                    completed = true
+                    _browserProbeResult.value = res
+                    _isProbingBrowser.value = false
+                    val summary = "Sonda $pkg: ${res.status} | root=${res.rootId ?: "-"} | hijos=${res.itemCount ?: 0}"
+                    Log.i("MediaBrowserProbe", summary)
+                    AppDiagnosticLogger.logInfo("MediaBrowser", summary)
+                    disconnectActiveBrowser()
+                }
+            }
+
+            val timeout = Runnable {
+                finishProbe(
+                    MediaBrowserProbeResult(
+                        status = "Tiempo agotado (5 s)",
+                        packageName = pkg,
+                        serviceName = component.shortClassName,
+                        detail = "El servicio no respondió dentro de 5 s.",
+                        isAccepted = false
+                    )
+                )
+            }
+            browserProbeTimeoutRunnable = timeout
+            mainHandler.postDelayed(timeout, 5_000L)
+
+            lateinit var browser: MediaBrowser
+            val callback = object : MediaBrowser.ConnectionCallback() {
+                override fun onConnected() {
+                    if (completed) return
+                    val rootId = runCatching { browser.root }.getOrNull()
+                    if (rootId.isNullOrBlank()) {
+                        finishProbe(
+                            MediaBrowserProbeResult(
+                                status = "Conectado sin rootId",
+                                packageName = pkg,
+                                serviceName = component.shortClassName,
+                                detail = "Aceptó conexión pero devolvió root vacío.",
+                                isAccepted = true,
+                                itemCount = 0
+                            )
+                        )
+                        return
+                    }
+                    runCatching {
+                        browser.subscribe(
+                            rootId,
+                            object : MediaBrowser.SubscriptionCallback() {
+                                override fun onChildrenLoaded(
+                                    parentId: String,
+                                    children: MutableList<MediaBrowser.MediaItem>
+                                ) {
+                                    val samples = children.take(6).map { item ->
+                                        val title = item.description.title?.toString()?.takeIf { it.isNotBlank() }
+                                            ?: item.mediaId
+                                            ?: "Sin título"
+                                        val flags = buildList {
+                                            if (item.isBrowsable) add("carpeta")
+                                            if (item.isPlayable) add("reproducible")
+                                        }.joinToString("/")
+                                        if (flags.isNotEmpty()) "$title [$flags]" else title
+                                    }
+                                    finishProbe(
+                                        MediaBrowserProbeResult(
+                                            status = if (children.isEmpty()) "Aceptado (raíz vacía)" else "Aceptado",
+                                            packageName = pkg,
+                                            serviceName = component.shortClassName,
+                                            rootId = parentId,
+                                            itemCount = children.size,
+                                            sampleTitles = samples,
+                                            detail = if (children.isEmpty()) {
+                                                "Aceptó la conexión pero no devolvió elementos en la raíz."
+                                            } else {
+                                                "Expone ${children.size} elementos en el primer nivel."
+                                            },
+                                            isAccepted = true
+                                        )
+                                    )
+                                }
+
+                                override fun onError(parentId: String) {
+                                    finishProbe(
+                                        MediaBrowserProbeResult(
+                                            status = "Error al leer hijos",
+                                            packageName = pkg,
+                                            serviceName = component.shortClassName,
+                                            rootId = parentId,
+                                            itemCount = 0,
+                                            detail = "Conectó a root='$parentId' pero subscribe() falló.",
+                                            isAccepted = false
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                    }.onFailure { err ->
+                        finishProbe(
+                            MediaBrowserProbeResult(
+                                status = "Error en subscribe",
+                                packageName = pkg,
+                                serviceName = component.shortClassName,
+                                rootId = rootId,
+                                detail = err.message ?: err.javaClass.simpleName,
+                                isAccepted = false
+                            )
+                        )
+                    }
+                }
+
+                override fun onConnectionFailed() {
+                    finishProbe(
+                        MediaBrowserProbeResult(
+                            status = "Rechazado (onConnectionFailed)",
+                            packageName = pkg,
+                            serviceName = component.shortClassName,
+                            detail = "El reproductor rechazó la conexión de Buró.",
+                            isAccepted = false
+                        )
+                    )
+                }
+
+                override fun onConnectionSuspended() {
+                    finishProbe(
+                        MediaBrowserProbeResult(
+                            status = "Conexión suspendida",
+                            packageName = pkg,
+                            serviceName = component.shortClassName,
+                            detail = "La conexión con MediaBrowserService se suspendió.",
+                            isAccepted = false
+                        )
+                    )
+                }
+            }
+
+            val created = runCatching {
+                browser = MediaBrowser(context, component, callback, null)
+                activeBrowser = browser
+                browser.connect()
+            }
+            if (created.isFailure) {
+                val err = created.exceptionOrNull()
+                finishProbe(
+                    MediaBrowserProbeResult(
+                        status = "Error al conectar",
+                        packageName = pkg,
+                        serviceName = component.shortClassName,
+                        detail = err?.message ?: err?.javaClass?.simpleName ?: "Fallo desconocido",
+                        isAccepted = false
+                    )
+                )
+            }
+        }
+    }
+
+    private fun disconnectActiveBrowser() {
+        browserProbeTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        browserProbeTimeoutRunnable = null
+        val browser = activeBrowser
+        activeBrowser = null
+        if (browser != null) {
+            runCatching {
+                if (browser.isConnected) {
+                    browser.disconnect()
+                }
+            }
         }
     }
 

@@ -360,7 +360,8 @@ class BuroLogicTest {
         assertTrue(luminance(dayTop) > luminance(nightTop) + 0.2f)
         assertTrue(luminance(dayMid) > luminance(nightMid) + 0.28f)
         assertTrue(luminance(dayBottom) > luminance(nightBottom) + 0.4f)
-        assertEquals(2_600L, com.example.ui.components.MiniAlmaRiveContract.RIVE_SPLASH_HIDE_MS)
+        assertEquals(350L, com.example.ui.components.MiniAlmaRiveContract.RIVE_SPLASH_HIDE_MS)
+        assertEquals(350L, com.example.ui.components.MiniAlmaRiveContract.GIF_MIN_DISPLAY_MS)
     }
 
     @Test
@@ -463,5 +464,64 @@ class BuroLogicTest {
                 minDragForFlingPx = minDragForFling
             )
         )
+    }
+
+    @Test
+    fun livingSkyHelpers_detectRainAndBrightDayProperly() {
+        assertTrue(com.example.ui.components.isRainyCondition(com.example.model.WeatherCondition.RAIN))
+        assertTrue(com.example.ui.components.isRainyCondition(com.example.model.WeatherCondition.STORM))
+        assertFalse(com.example.ui.components.isRainyCondition(com.example.model.WeatherCondition.CLEAR_DAY))
+        assertFalse(com.example.ui.components.isRainyCondition(com.example.model.WeatherCondition.CLOUDY))
+
+        assertTrue(com.example.ui.components.isBrightDaySky(15 * 60 + 20, com.example.model.AmbientLightMode.NORMAL))
+        assertFalse(com.example.ui.components.isBrightDaySky(15 * 60 + 20, com.example.model.AmbientLightMode.NIGHT))
+        assertFalse(com.example.ui.components.isBrightDaySky(15 * 60 + 20, com.example.model.AmbientLightMode.SLEEP))
+        assertFalse(com.example.ui.components.isBrightDaySky(23 * 60, com.example.model.AmbientLightMode.NORMAL))
+    }
+
+    @Test
+    fun burnInShift_runsAlwaysWhenEnabledAndPausesCleanly() {
+        val offsets = (0L..9L).map { tick ->
+            com.example.ui.components.calculateBurnInOffset(
+                minuteTick = tick,
+                mode = com.example.model.BurnInMode.VERY_SOFT,
+                isEngaged = true
+            )
+        }
+        assertTrue(offsets.any { it.x != 0 || it.y != 0 })
+        assertTrue(offsets.all { it.x in -2..2 && it.y in -2..2 })
+
+        // Paused by user interaction -> zero offset
+        val paused = com.example.ui.components.calculateBurnInOffset(
+            minuteTick = 3L,
+            mode = com.example.model.BurnInMode.VERY_SOFT,
+            isEngaged = false
+        )
+        assertEquals(androidx.compose.ui.unit.IntOffset.Zero, paused)
+
+        // OFF mode -> zero offset
+        val off = com.example.ui.components.calculateBurnInOffset(
+            minuteTick = 3L,
+            mode = com.example.model.BurnInMode.OFF,
+            isEngaged = true
+        )
+        assertEquals(androidx.compose.ui.unit.IntOffset.Zero, off)
+    }
+
+    @Test
+    fun mediaQueueAndProbeModels_holdHonestDefaults() {
+        val probe = com.example.model.MediaBrowserProbeResult()
+        assertEquals("Sin probar", probe.status)
+        assertEquals(null, probe.isAccepted)
+        assertTrue(probe.sampleTitles.isEmpty())
+
+        val item = com.example.model.MediaQueueItem(
+            queueId = 42L,
+            title = "Track A",
+            artist = "Artist A",
+            isActive = true
+        )
+        assertEquals(42L, item.queueId)
+        assertTrue(item.isActive)
     }
 }

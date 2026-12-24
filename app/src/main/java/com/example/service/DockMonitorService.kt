@@ -268,7 +268,14 @@ class DockMonitorService : Service() {
                         publishSnapshot(surveillanceRemainingSec = remainingWindowSec())
                     }
                 }
-                Intent.ACTION_USER_PRESENT,
+                Intent.ACTION_USER_PRESENT -> {
+                    if (isDeviceCharging() && !nightstandActiveFlag && !isActivityVisible) {
+                        recordEvent("Teléfono desbloqueado cargando; evaluando apertura automática")
+                        onChargerOrScreenEvent(rearmReason = "Desbloqueado cargando")
+                    } else {
+                        publishSnapshot(surveillanceRemainingSec = remainingWindowSec())
+                    }
+                }
                 Intent.ACTION_CONFIGURATION_CHANGED -> {
                     publishSnapshot(surveillanceRemainingSec = remainingWindowSec())
                 }
@@ -458,9 +465,11 @@ class DockMonitorService : Service() {
 
                     val still = isCurrentlyStill(nowMs)
                     val horizontal = isCurrentlyHorizontal()
-                    val lockedOrOff = isDeviceLocked() || !(powerManager?.isInteractive ?: true)
+                    val lockedNow = isDeviceLocked()
 
-                    if (horizontal && charging && still && lockedOrOff && !launchedInCurrentWindow) {
+                    // En 0.1.24: apertura automática habilitada tanto bloqueado como desbloqueado.
+                    // El bloqueo de pantalla ya no impide el disparo cuando está cargando, en reposo y horizontal.
+                    if (horizontal && charging && still && !launchedInCurrentWindow) {
                         calmReadyTicks++
                         val pendingSecs = (((REQUIRED_CALM_TICKS - calmReadyTicks).coerceAtLeast(0) * SURVEILLANCE_TICK_MS) / 1000L).toInt()
                         publishSnapshot(
@@ -469,7 +478,7 @@ class DockMonitorService : Service() {
                         )
                         if (calmReadyTicks >= REQUIRED_CALM_TICKS) {
                             launchedInCurrentWindow = true
-                            triggerNightstandLaunch()
+                            triggerNightstandLaunch(wasLocked = lockedNow)
                             stopSurveillance(reason = null)
                             break
                         }
@@ -502,7 +511,7 @@ class DockMonitorService : Service() {
         publishSnapshot(surveillanceRemainingSec = null, pendingSec = null)
     }
 
-    private fun triggerNightstandLaunch() {
+    private fun triggerNightstandLaunch(wasLocked: Boolean) {
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -519,10 +528,14 @@ class DockMonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        wakeScreenBrieflyIfOff()
+        val isInteractiveNow = powerManager?.isInteractive ?: true
+        if (wasLocked || !isInteractiveNow) {
+            wakeScreenBrieflyIfOff()
+        }
 
         val canOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
             runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false)
+        val lockTag = if (wasLocked) "bloqueado" else "desbloqueado"
 
         val directSent = if (canOverlay || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             runCatching {
@@ -536,20 +549,39 @@ class DockMonitorService : Service() {
                     pi.send()
                 }
                 true
-            }.getOrElse {
+            }.getOrElse { piErr ->
+                AppDiagnosticLogger.logError(
+                    "Activación",
+                    "PendingIntent directo falló ($lockTag); probando startActivity",
+                    piErr
+                )
                 runCatching {
                     startActivity(launchIntent)
                     true
+                }.onFailure { startErr ->
+                    AppDiagnosticLogger.logError(
+                        "Activación",
+                        "startActivity directo falló ($lockTag)",
+                        startErr
+                    )
                 }.getOrDefault(false)
             }
         } else {
+            AppDiagnosticLogger.logInfo(
+                "Activación",
+                "Sin permiso overlay para apertura directa en estado $lockTag; usando notificación de pantalla completa."
+            )
             false
         }
 
         recordEvent(
-            if (directSent) "Lanzamiento directo intentado; verificando visibilidad en 1.5s"
-            else "Sin overlay directo; activando respaldo de pantalla completa en 1.5s"
+            if (directSent) "Lanzamiento directo ($lockTag, overlay=$canOverlay); verificando visibilidad en 1.5s"
+            else "Respaldo de notificación ($lockTag, overlay=$canOverlay)"
         )
+
+        if (!directSent && !wasLocked) {
+            postFullScreenWakeNotification(pi)
+        }
 
         fullScreenFallbackJob?.cancel()
         fullScreenFallbackJob = scope.launch {
@@ -557,7 +589,7 @@ class DockMonitorService : Service() {
             if (!nightstandActiveFlag && !isActivityVisible && isDeviceCharging()) {
                 postFullScreenWakeNotification(pi)
             } else {
-                recordEvent("Buró visible en primer plano correctamente")
+                recordEvent("Buró visible en primer plano ($lockTag)")
             }
         }
     }

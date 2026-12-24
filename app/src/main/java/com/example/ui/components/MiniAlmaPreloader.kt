@@ -7,6 +7,9 @@ import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import app.rive.runtime.kotlin.core.File as RiveFile
 import app.rive.runtime.kotlin.core.RendererType
 import app.rive.runtime.kotlin.core.Rive
 import com.example.data.AppDiagnosticLogger
@@ -20,17 +23,43 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val MINI_ALMA_LOADING_GIF_NAME = "carga_mini_alma"
+private const val TAG = "MiniAlmaPreloader"
 
 /**
- * Precarga desde el arranque de la aplicación tanto el GIF «Preparando a Mini Alma»
- * como el runtime nativo de Rive y la caché de bytes de `mini_alma.riv`,
- * para que la tarjeta de carga aparezca al instante en el primer frame sin pantallas vacías.
+ * Estado observable real de precarga de Mini Alma (GIF + runtime Rive + archivo .riv parseado
+ * con artboard `mini_alma_artboard` y state machine `MiniAlma` verificados).
+ */
+data class MiniAlmaPreloadSnapshot(
+    val appOpenElapsedMs: Long = 0L,
+    val rivLoadStartMs: Long? = null,
+    val rivLoadEndMs: Long? = null,
+    val rivLoadDurationMs: Long? = null,
+    val gifReadyDurationMs: Long? = null,
+    val isReady: Boolean = false,
+    val isAssetMissing: Boolean = false,
+    val errorMessage: String? = null,
+    val lastEntrySummary: String = "Aún sin abrir Duo"
+)
+
+/**
+ * Precarga desde la apertura de la aplicación:
+ * 1) El GIF `carga_mini_alma.gif` decodificado en memoria (para aparecer al instante si hace falta).
+ * 2) El runtime nativo de Rive (`RendererType.Canvas`) y el archivo `mini_alma.riv` ya parseado
+ *    como `app.rive.runtime.kotlin.core.File`, verificando que existan `mini_alma_artboard`
+ *    y la máquina de estados `MiniAlma`.
+ *
+ * Conteo de referencias verificado en `rive-android 11.17.2`:
+ * `RiveFileController.setFile(newFile)` llama `newFile.acquire()` y al destruirse llama `release()`.
+ * Por ello este singleton conserva la referencia base (`refs >= 1`) y cada `RiveAnimationView`
+ * reutiliza el mismo `RiveFile` sin volver a parsear el archivo de 1.5 MB ni mostrar splash.
  */
 object MiniAlmaPreloader {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val started = AtomicBoolean(false)
+    private val loadInFlight = AtomicBoolean(false)
 
     private val _rawResId = MutableStateFlow(0)
     val rawResId: StateFlow<Int> = _rawResId.asStateFlow()
@@ -41,6 +70,9 @@ object MiniAlmaPreloader {
     private val _isRiveInitialized = MutableStateFlow(false)
     val isRiveInitialized: StateFlow<Boolean> = _isRiveInitialized.asStateFlow()
 
+    private val _isMiniAlmaReady = MutableStateFlow(false)
+    val isMiniAlmaReady: StateFlow<Boolean> = _isMiniAlmaReady.asStateFlow()
+
     private val _isAssetMissing = MutableStateFlow(false)
     val isAssetMissing: StateFlow<Boolean> = _isAssetMissing.asStateFlow()
 
@@ -49,6 +81,13 @@ object MiniAlmaPreloader {
 
     private val _isGifPreloaded = MutableStateFlow(false)
     val isGifPreloaded: StateFlow<Boolean> = _isGifPreloaded.asStateFlow()
+
+    private val _snapshot = MutableStateFlow(MiniAlmaPreloadSnapshot())
+    val snapshot: StateFlow<MiniAlmaPreloadSnapshot> = _snapshot.asStateFlow()
+
+    @Volatile
+    private var preloadedRiveFileRef: RiveFile? = null
+    val preloadedRiveFile: RiveFile? get() = preloadedRiveFileRef
 
     @Volatile
     private var cachedGifBytes: ByteArray? = null
@@ -73,12 +112,23 @@ object MiniAlmaPreloader {
         _isAssetMissing.value = (rivId == 0)
 
         if (!started.compareAndSet(false, true)) {
+            if (!_isMiniAlmaReady.value && rivId != 0 && !loadInFlight.get()) {
+                startRivPreloadAsync(appContext, rivId)
+            }
             return
         }
+
+        val appOpenMs = SystemClock.elapsedRealtime()
+        _snapshot.value = MiniAlmaPreloadSnapshot(
+            appOpenElapsedMs = appOpenMs,
+            isAssetMissing = (rivId == 0)
+        )
+        logMilestone("Apertura de app: iniciando precarga de Mini Alma (t=0 ms)")
 
         // 1. Precarga y decodificación del GIF en segundo plano desde el arranque.
         if (gifId != 0) {
             scope.launch {
+                val gifStartMs = SystemClock.elapsedRealtime()
                 val bytes = runCatching {
                     appContext.resources.openRawResource(gifId).use { it.readBytes() }
                 }.onFailure { err ->
@@ -89,46 +139,103 @@ object MiniAlmaPreloader {
                     cachedGifBytes = bytes
                     decodeIntoReadySlot(bytes)
                     _isGifPreloaded.value = true
+                    val gifDurMs = (SystemClock.elapsedRealtime() - gifStartMs).coerceAtLeast(0L)
+                    _snapshot.value = _snapshot.value.copy(gifReadyDurationMs = gifDurMs)
+                    logMilestone("GIF precargado en memoria (${bytes.size / 1024} KB, ${gifDurMs} ms)")
                 }
             }
         }
 
-        // 2. Calienta lectura del .riv en caché del sistema e inicializa runtime nativo Rive.
+        // 2. Precarga completa del runtime Rive + parseo de mini_alma.riv + verificación artboard/SM.
         if (rivId != 0) {
-            scope.launch {
-                runCatching {
-                    appContext.resources.openRawResource(rivId).use { input ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (input.read(buffer) != -1) {
-                            // Solo calienta la caché de páginas del sistema operativo.
-                        }
-                    }
-                }
-                kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
-                    val result = runCatching {
-                        Rive.init(appContext, RendererType.Canvas)
-                    }
-                    if (result.isSuccess) {
-                        _initError.value = null
-                        _isRiveInitialized.value = true
-                    } else {
-                        val msg = result.exceptionOrNull()?.localizedMessage ?: "No se pudo iniciar la animación"
-                        _initError.value = msg
-                        _isRiveInitialized.value = false
-                        AppDiagnosticLogger.logError("MiniAlma", "Fallo al precargar Rive", result.exceptionOrNull())
-                    }
-                }
-            }
+            startRivPreloadAsync(appContext, rivId)
         } else {
-            _initError.value = "Falta el archivo de animación"
+            val msg = "Falta el archivo de animación"
+            _initError.value = msg
+            _snapshot.value = _snapshot.value.copy(isAssetMissing = true, errorMessage = msg)
+            logMilestone("Error: no se encontró res/raw/${MiniAlmaRiveContract.RAW_RESOURCE_NAME}.riv")
+        }
+    }
+
+    private fun startRivPreloadAsync(appContext: Context, rivId: Int) {
+        if (!loadInFlight.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                val appOpen = _snapshot.value.appOpenElapsedMs.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
+                val startMs = SystemClock.elapsedRealtime()
+                _snapshot.value = _snapshot.value.copy(rivLoadStartMs = startMs - appOpen, errorMessage = null)
+                logMilestone("Inicio carga mini_alma.riv (t=+${startMs - appOpen} ms)")
+
+                // Paso A: Inicializar runtime nativo Rive en Main.immediate.
+                withContext(Dispatchers.Main.immediate) {
+                    Rive.init(appContext, RendererType.Canvas)
+                    _isRiveInitialized.value = true
+                }
+
+                // Paso B: Leer bytes completos de mini_alma.riv en IO.
+                val rivBytes = appContext.resources.openRawResource(rivId).use { it.readBytes() }
+                if (rivBytes.isEmpty()) {
+                    throw IllegalStateException("mini_alma.riv está vacío")
+                }
+
+                // Paso C: Parsear el archivo nativo Rive y verificar artboard + State Machine.
+                val parsedFile = RiveFile(rivBytes, RendererType.Canvas)
+                try {
+                    val artboard = parsedFile.artboard(MiniAlmaRiveContract.ARTBOARD_NAME)
+                    try {
+                        val sm = artboard.stateMachine(MiniAlmaRiveContract.STATE_MACHINE_NAME)
+                        sm.release()
+                    } finally {
+                        artboard.release()
+                    }
+                } catch (err: Throwable) {
+                    runCatching { parsedFile.release() }
+                    throw err
+                }
+
+                val previous = preloadedRiveFileRef
+                preloadedRiveFileRef = parsedFile
+                if (previous != null && previous !== parsedFile) {
+                    runCatching { previous.release() }
+                }
+
+                val endMs = SystemClock.elapsedRealtime()
+                val durationMs = (endMs - startMs).coerceAtLeast(0L)
+                _initError.value = null
+                _isMiniAlmaReady.value = true
+                _snapshot.value = _snapshot.value.copy(
+                    rivLoadEndMs = endMs - appOpen,
+                    rivLoadDurationMs = durationMs,
+                    isReady = true,
+                    isAssetMissing = false,
+                    errorMessage = null
+                )
+                logMilestone(
+                    "Fin carga mini_alma.riv OK: artboard '${MiniAlmaRiveContract.ARTBOARD_NAME}' " +
+                        "y SM '${MiniAlmaRiveContract.STATE_MACHINE_NAME}' listos " +
+                        "(${rivBytes.size / 1024} KB, ${durationMs} ms, t=+${endMs - appOpen} ms)"
+                )
+            } catch (err: Throwable) {
+                val msg = err.localizedMessage ?: "No se pudo iniciar la animación"
+                _initError.value = msg
+                _isMiniAlmaReady.value = false
+                _snapshot.value = _snapshot.value.copy(
+                    isReady = false,
+                    errorMessage = msg
+                )
+                AppDiagnosticLogger.logError("MiniAlma", "Fallo precargando mini_alma.riv", err)
+                Log.e(TAG, "Fallo precargando mini_alma.riv", err)
+            } finally {
+                loadInFlight.set(false)
+            }
         }
     }
 
     /**
-     * Reintenta la inicialización si aún no terminó o falló en un intento previo.
+     * Reintenta la precarga completa si aún no está lista o falló anteriormente.
      */
-    fun ensureRiveInitialized(context: Context): Result<Unit> {
-        if (_isRiveInitialized.value) return Result.success(Unit)
+    fun retryIfNeeded(context: Context) {
+        if (_isMiniAlmaReady.value && preloadedRiveFileRef != null) return
         val appContext = context.applicationContext
         val rivId = _rawResId.value.takeIf { it != 0 } ?: appContext.resources.getIdentifier(
             MiniAlmaRiveContract.RAW_RESOURCE_NAME,
@@ -138,20 +245,25 @@ object MiniAlmaPreloader {
             _rawResId.value = it
             _isAssetMissing.value = (it == 0)
         }
-        if (rivId == 0) {
-            _initError.value = "Falta el archivo de animación"
-            return Result.failure(IllegalStateException("Falta el archivo de animación"))
+        if (rivId != 0 && !loadInFlight.get()) {
+            startRivPreloadAsync(appContext, rivId)
         }
-        return runCatching {
-            Rive.init(appContext, RendererType.Canvas)
-        }.onSuccess {
-            _initError.value = null
-            _isRiveInitialized.value = true
-        }.onFailure { err ->
-            val msg = err.localizedMessage ?: "No se pudo iniciar la animación"
-            _initError.value = msg
-            AppDiagnosticLogger.logError("MiniAlma", "Fallo iniciando Rive", err)
-        }
+    }
+
+    /**
+     * Registra la entrada real a la tarjeta de Mini Alma (Duo o QA) y qué se mostró en el primer frame.
+     */
+    fun recordSurfaceEntry(source: String, showedDirect: Boolean) {
+        val appOpen = _snapshot.value.appOpenElapsedMs.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
+        val deltaMs = (SystemClock.elapsedRealtime() - appOpen).coerceAtLeast(0L)
+        val shownText = if (showedDirect) "Mini Alma directa" else "GIF (archivo aún cargando)"
+        val summary = "$source (t=+${deltaMs} ms) → $shownText"
+        _snapshot.value = _snapshot.value.copy(lastEntrySummary = summary)
+        logMilestone("Entrada a $source (t=+${deltaMs} ms) → Mostrado: $shownText")
+    }
+
+    fun recordGifTransitionToRive(gifVisibleMs: Long) {
+        logMilestone("Transición GIF → Mini Alma real completada (GIF visible ${gifVisibleMs} ms)")
     }
 
     /**
@@ -231,5 +343,10 @@ object MiniAlmaPreloader {
                 readyGifBitmap.compareAndSet(null, bmp)
             }
         }
+    }
+
+    private fun logMilestone(msg: String) {
+        Log.i(TAG, msg)
+        AppDiagnosticLogger.logInfo("MiniAlma", msg)
     }
 }

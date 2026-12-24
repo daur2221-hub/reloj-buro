@@ -114,7 +114,8 @@ fun MiniAlmaQaTestCard(
                             assetMissing = missing,
                             errorReason = error
                         )
-                    }
+                    },
+                    entrySource = "QA"
                 )
             }
         }

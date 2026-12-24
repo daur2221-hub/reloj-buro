@@ -83,6 +83,7 @@ import com.example.model.ClockSizeOption
 import com.example.model.DockDiagnosticsState
 import com.example.model.LedColorCalibration
 import com.example.model.LightResponseSpeed
+import com.example.model.MediaBrowserProbeResult
 import com.example.model.MusicLightPalette
 import com.example.model.MusicLightStyle
 import com.example.model.MusicTrackState
@@ -114,6 +115,8 @@ fun SetupWizardScreen(
     isWeatherLoading: Boolean,
     music: MusicTrackState,
     musicReactorStatus: String,
+    mediaBrowserProbeResult: MediaBrowserProbeResult = MediaBrowserProbeResult(),
+    isProbingMediaBrowser: Boolean = false,
     nextAlarm: NextAlarmInfo,
     bleConnectionState: BleConnectionState,
     bleDevices: List<BleDiscoveredDevice>,
@@ -148,6 +151,7 @@ fun SetupWizardScreen(
     onSelectSleepTimeout: (Int) -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
     onRefreshMediaSession: () -> Unit,
+    onRunMediaBrowserProbe: () -> Unit = {},
     onUpdateMusicLightConfig: (MusicLightPalette, MusicLightStyle, Float) -> Unit,
     onTestWeatherLive: () -> Unit,
     onSetSkippedMusicWeather: (Boolean) -> Unit,
@@ -265,6 +269,8 @@ fun SetupWizardScreen(
                 isWeatherLoading = isWeatherLoading,
                 music = music,
                 musicReactorStatus = musicReactorStatus,
+                mediaBrowserProbeResult = mediaBrowserProbeResult,
+                isProbingMediaBrowser = isProbingMediaBrowser,
                 nextAlarm = nextAlarm,
                 bleConnectionState = bleConnectionState,
                 bleDevices = bleDevices,
@@ -291,6 +297,7 @@ fun SetupWizardScreen(
                 onSelectSleepTimeout = onSelectSleepTimeout,
                 onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                 onRefreshMediaSession = onRefreshMediaSession,
+                onRunMediaBrowserProbe = onRunMediaBrowserProbe,
                 onRequestRecordAudioPermission = { audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                 onUpdateMusicLightConfig = onUpdateMusicLightConfig,
                 onRequestBlePermissions = { blePermissionLauncher.launch(requiredBlePermissions) },

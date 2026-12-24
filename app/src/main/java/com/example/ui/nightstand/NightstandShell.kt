@@ -1,6 +1,7 @@
 package com.example.ui.nightstand
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ import com.example.model.GeneralTimerState
 import com.example.model.LedEffectSpeed
 import com.example.model.LedEffectType
 import com.example.model.LyricsState
+import com.example.model.MediaQueueItem
 import com.example.model.MusicLightPalette
 import com.example.model.MusicLightStyle
 import com.example.model.MusicTrackState
@@ -75,12 +78,16 @@ fun NightstandShell(
     ambientMode: AmbientLightMode,
     isTemporarilyBright: Boolean,
     isAntiBurnInEngaged: Boolean = false,
+    isBurnInShiftPaused: Boolean = false,
     burnInTestVisible: Boolean,
     activeDuoCard: DuoCardType,
     weather: WeatherData,
     music: MusicTrackState,
     lyricsState: LyricsState,
     showLyricsView: Boolean,
+    showQueueView: Boolean = false,
+    queueItems: List<MediaQueueItem> = emptyList(),
+    queueStatusMessage: String = "La app de música no comparte su cola",
     musicLaunchError: String?,
     mediaVolume: Float,
     nextAlarm: NextAlarmInfo,
@@ -114,6 +121,8 @@ fun NightstandShell(
     onNextTrack: () -> Unit,
     onPreviousTrack: () -> Unit,
     onToggleLyricsView: () -> Unit,
+    onToggleQueueView: () -> Unit = {},
+    onSkipToQueueItem: (Long) -> Unit = {},
     onOpenMusicApp: () -> Unit,
     onSetMediaVolume: (Float) -> Unit,
     onOpenClockApp: () -> Unit,
@@ -143,7 +152,8 @@ fun NightstandShell(
     val burnInOffset = calculateBurnInOffset(
         minuteTick = minuteTick,
         mode = settings.burnInMode,
-        isEngaged = isAntiBurnInEngaged || burnInTestVisible
+        isEngaged = settings.burnInMode != com.example.model.BurnInMode.OFF &&
+            (!isBurnInShiftPaused || burnInTestVisible)
     )
 
     val onLightsPage = pagerState.currentPage == NightstandPage.LIGHTS.ordinal
@@ -179,10 +189,11 @@ fun NightstandShell(
                 }
             }
     ) {
-        // 1. Dynamic time-of-day sky canvas
+        // 1. Dynamic time-of-day living sky canvas
         DynamicSkyBackground(
             minuteOfDay = minuteOfDay,
-            ambientMode = effectiveUiAmbient
+            ambientMode = effectiveUiAmbient,
+            weatherCondition = weather.condition
         )
 
         // 2. Main 4-screen horizontal pager with subtle minute-based anti-burn-in offset
@@ -217,6 +228,9 @@ fun NightstandShell(
                         music = music,
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
+                        showQueueView = showQueueView,
+                        queueItems = queueItems,
+                        queueStatusMessage = queueStatusMessage,
                         musicLaunchError = musicLaunchError,
                         mediaVolume = mediaVolume,
                         nextAlarm = nextAlarm,
@@ -232,6 +246,8 @@ fun NightstandShell(
                         onPreviousTrack = onPreviousTrack,
                         onNextTrack = onNextTrack,
                         onToggleLyricsView = onToggleLyricsView,
+                        onToggleQueueView = onToggleQueueView,
+                        onSkipToQueueItem = onSkipToQueueItem,
                         onOpenMusicApp = onOpenMusicApp,
                         onSetMediaVolume = onSetMediaVolume,
                         onOpenClockApp = onOpenClockApp,
@@ -250,10 +266,15 @@ fun NightstandShell(
                         music = music,
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
+                        showQueueView = showQueueView,
+                        queueItems = queueItems,
+                        queueStatusMessage = queueStatusMessage,
                         musicLaunchError = musicLaunchError,
                         mediaVolume = mediaVolume,
                         ambientMode = effectiveUiAmbient,
                         onToggleLyricsView = onToggleLyricsView,
+                        onToggleQueueView = onToggleQueueView,
+                        onSkipToQueueItem = onSkipToQueueItem,
                         onOpenMusicApp = onOpenMusicApp,
                         onPrevious = onPreviousTrack,
                         onTogglePlayPause = onToggleMusicPlayPause,
@@ -266,6 +287,7 @@ fun NightstandShell(
                         formattedTime = formattedTime,
                         formattedDate = formattedDate,
                         ambientMode = effectiveUiAmbient,
+                        minuteOfDay = minuteOfDay,
                         showDate = settings.clockShowDate,
                         showAlarm = settings.clockShowAlarm,
                         showMiniWeather = settings.clockShowMiniWeather,
@@ -326,21 +348,36 @@ fun NightstandShell(
                 }
             }
 
-            // Minimal dim page dots at bottom center
+            // Page indicator dots with subtle dark translucent pill for bright-sky contrast
+            val dotsPillBg = if (effectiveUiAmbient == AmbientLightMode.NIGHT) {
+                Color(0x88140202)
+            } else {
+                Color(0xB8080C14)
+            }
+            val dotsPillBorder = if (effectiveUiAmbient == AmbientLightMode.NIGHT) {
+                BuroNightRed.copy(alpha = 0.22f)
+            } else {
+                Color.White.copy(alpha = 0.14f)
+            }
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(dotsPillBg)
+                    .border(1.dp, dotsPillBorder, RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 pages.forEachIndexed { idx, _ ->
                     val selected = pagerState.currentPage == idx
                     val dotColor = when {
-                        effectiveUiAmbient == AmbientLightMode.NIGHT && selected -> BuroNightRed.copy(alpha = 0.75f)
-                        effectiveUiAmbient == AmbientLightMode.NIGHT -> BuroNightRed.copy(alpha = 0.2f)
-                        selected -> BuroAmber.copy(alpha = 0.75f)
-                        else -> Color.White.copy(alpha = 0.18f)
+                        effectiveUiAmbient == AmbientLightMode.NIGHT && selected -> BuroNightRed.copy(alpha = 0.85f)
+                        effectiveUiAmbient == AmbientLightMode.NIGHT -> BuroNightRed.copy(alpha = 0.28f)
+                        selected -> BuroAmber
+                        else -> Color.White.copy(alpha = 0.42f)
                     }
                     Box(
                         modifier = Modifier
@@ -351,11 +388,21 @@ fun NightstandShell(
                 }
             }
 
-            // Discreet corner gear button (visible yet low-contrast so it never distracts at night)
-            val gearTint = if (effectiveUiAmbient == AmbientLightMode.NIGHT) {
-                BuroNightRed.copy(alpha = 0.34f)
+            // Corner gear button with subtle circular backing so it stays readable over bright daytime sky
+            val gearBg = if (effectiveUiAmbient == AmbientLightMode.NIGHT) {
+                Color(0x6E140202)
             } else {
-                Color.White.copy(alpha = 0.30f)
+                Color(0x9E080C14)
+            }
+            val gearBorder = if (effectiveUiAmbient == AmbientLightMode.NIGHT) {
+                BuroNightRed.copy(alpha = 0.20f)
+            } else {
+                Color.White.copy(alpha = 0.14f)
+            }
+            val gearTint = if (effectiveUiAmbient == AmbientLightMode.NIGHT) {
+                BuroNightRed.copy(alpha = 0.55f)
+            } else {
+                Color.White.copy(alpha = 0.80f)
             }
             IconButton(
                 onClick = onOpenSettings,
@@ -365,12 +412,21 @@ fun NightstandShell(
                     .size(48.dp)
                     .testTag("open_setup_gear_button")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Abrir configuración",
-                    tint = gearTint,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(gearBg)
+                        .border(1.dp, gearBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Abrir configuración",
+                        tint = gearTint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
 

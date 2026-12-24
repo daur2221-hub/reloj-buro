@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.BatteryManager
 import android.os.Build
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
                 val ambientMode by viewModel.ambientMode.collectAsStateWithLifecycle()
                 val isTemporarilyBright by viewModel.isTemporarilyBright.collectAsStateWithLifecycle()
                 val isAntiBurnInEngaged by viewModel.isAntiBurnInEngaged.collectAsStateWithLifecycle()
+                val isBurnInShiftPaused by viewModel.isBurnInShiftPaused.collectAsStateWithLifecycle()
                 val burnInTestVisible by viewModel.burnInTestVisible.collectAsStateWithLifecycle()
                 val currentLux by viewModel.currentLux.collectAsStateWithLifecycle()
                 val hasLightSensor by viewModel.hasLightSensor.collectAsStateWithLifecycle()
@@ -133,6 +135,11 @@ class MainActivity : ComponentActivity() {
                 val music by viewModel.musicState.collectAsStateWithLifecycle()
                 val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
                 val showLyricsView by viewModel.showLyricsView.collectAsStateWithLifecycle()
+                val showQueueView by viewModel.showQueueView.collectAsStateWithLifecycle()
+                val queueItems by viewModel.queueItems.collectAsStateWithLifecycle()
+                val queueStatusMessage by viewModel.queueStatusMessage.collectAsStateWithLifecycle()
+                val mediaBrowserProbeResult by viewModel.mediaBrowserProbeResult.collectAsStateWithLifecycle()
+                val isProbingMediaBrowser by viewModel.isProbingMediaBrowser.collectAsStateWithLifecycle()
                 val musicLaunchError by viewModel.musicLaunchError.collectAsStateWithLifecycle()
                 val mediaVolume by viewModel.mediaVolume.collectAsStateWithLifecycle()
                 val nextAlarm by viewModel.nextAlarm.collectAsStateWithLifecycle()
@@ -163,9 +170,17 @@ class MainActivity : ComponentActivity() {
                 val showWizard = isSettingsLoaded && (!settings.isSetupCompleted || isSettingsOpen)
                 isInWizardMode = showWizard
 
-                // Allow free orientation in all screens; only trigger OTA checks when mode changes.
+                // Menús/configuración libres (vertical y horizontal); modo buró iniciado siempre horizontal.
                 LaunchedEffect(isSettingsLoaded, showWizard) {
                     if (!isSettingsLoaded) return@LaunchedEffect
+                    val desiredOrientation = if (showWizard) {
+                        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    }
+                    if (requestedOrientation != desiredOrientation) {
+                        requestedOrientation = desiredOrientation
+                    }
                     if (showWizard) {
                         viewModel.checkOtaOnSettingsOpened()
                     } else {
@@ -211,6 +226,8 @@ class MainActivity : ComponentActivity() {
                         isWeatherLoading = isWeatherLoading,
                         music = music,
                         musicReactorStatus = musicReactorStatus,
+                        mediaBrowserProbeResult = mediaBrowserProbeResult,
+                        isProbingMediaBrowser = isProbingMediaBrowser,
                         nextAlarm = nextAlarm,
                         bleConnectionState = bleConnState,
                         bleDevices = bleDevices,
@@ -245,6 +262,7 @@ class MainActivity : ComponentActivity() {
                         onSelectSleepTimeout = viewModel::setSleepTimeoutMinutes,
                         onOpenNotificationListenerSettings = viewModel::openNotificationAccessSettings,
                         onRefreshMediaSession = viewModel::refreshMediaSession,
+                        onRunMediaBrowserProbe = viewModel::runMediaBrowserProbe,
                         onUpdateMusicLightConfig = viewModel::setMusicLightConfig,
                         onTestWeatherLive = { viewModel.refreshWeather(requireLive = true) },
                         onSetSkippedMusicWeather = viewModel::setSkippedMusicWeather,
@@ -286,12 +304,16 @@ class MainActivity : ComponentActivity() {
                         ambientMode = ambientMode,
                         isTemporarilyBright = isTemporarilyBright,
                         isAntiBurnInEngaged = isAntiBurnInEngaged,
+                        isBurnInShiftPaused = isBurnInShiftPaused,
                         burnInTestVisible = burnInTestVisible,
                         activeDuoCard = activeDuoCard,
                         weather = weather,
                         music = music,
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
+                        showQueueView = showQueueView,
+                        queueItems = queueItems,
+                        queueStatusMessage = queueStatusMessage,
                         musicLaunchError = musicLaunchError,
                         mediaVolume = mediaVolume,
                         nextAlarm = nextAlarm,
@@ -325,6 +347,8 @@ class MainActivity : ComponentActivity() {
                         onNextTrack = viewModel::skipNext,
                         onPreviousTrack = viewModel::skipPrevious,
                         onToggleLyricsView = viewModel::toggleLyricsView,
+                        onToggleQueueView = viewModel::toggleQueueView,
+                        onSkipToQueueItem = viewModel::skipToQueueItem,
                         onOpenMusicApp = { viewModel.openActiveMediaApp(this@MainActivity) },
                         onSetMediaVolume = viewModel::setMediaVolume,
                         onOpenClockApp = viewModel::openSystemClock,

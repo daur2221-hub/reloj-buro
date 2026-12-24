@@ -17,11 +17,14 @@ object MiniAlmaRiveContract {
     /** Mezcla/blend objetivo entre estados en la máquina de estados. */
     const val BLEND_DURATION_MS = 150
 
-    /** Espera inicial para ocultar el logo de carga de Rive (~2.5 s) antes del fade-in suave. */
-    const val RIVE_SPLASH_HIDE_MS = 2_600L
+    /** Piso mínimo visual del GIF solo cuando tuvo que mostrarse, para evitar parpadeo de 1 cuadro. */
+    const val GIF_MIN_DISPLAY_MS = 350L
 
-    /** Duración del fade-in suave tras terminar la carga inicial de Rive. */
-    const val REVEAL_FADE_MS = 320
+    /** Compatibilidad: referencia mínima de cortina sustituida por estado real de precarga. */
+    const val RIVE_SPLASH_HIDE_MS = 350L
+
+    /** Duración del crossfade suave entre GIF y Mini Alma real. */
+    const val REVEAL_FADE_MS = 280
 
     /** Duración estimada del estado despertando (3) antes de volver a reposo (0). */
     const val WAKE_SEQUENCE_DURATION_MS = 2_800L
