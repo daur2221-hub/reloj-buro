@@ -524,4 +524,35 @@ class BuroLogicTest {
         assertEquals(42L, item.queueId)
         assertTrue(item.isActive)
     }
+
+    @Test
+    fun flashlightMode_timeoutNoticesAndSnapshot_areValid() {
+        assertEquals(5 * 60_000L, com.example.data.FLASHLIGHT_SAFETY_TIMEOUT_MS)
+        assertNull(com.example.data.resolveFlashlightNotice(torchTurnedOn = true, ledTurnedOn = true))
+        assertEquals(
+            "Solo flash (tira LED no conectada)",
+            com.example.data.resolveFlashlightNotice(torchTurnedOn = true, ledTurnedOn = false)
+        )
+        assertEquals(
+            "Solo tira LED (flash no disponible)",
+            com.example.data.resolveFlashlightNotice(torchTurnedOn = false, ledTurnedOn = true)
+        )
+        assertEquals(
+            "Flash y tira LED no disponibles",
+            com.example.data.resolveFlashlightNotice(torchTurnedOn = false, ledTurnedOn = false)
+        )
+
+        val snap = com.example.data.LedStateSnapshot(
+            wasPowerOn = true,
+            colorArgb = 0xFFFF9838.toInt(),
+            brightness = 0.65f,
+            activeEffect = LedEffectType.BREATHING,
+            effectSpeed = LedEffectSpeed.LOW
+        )
+        assertTrue(snap.wasPowerOn)
+        assertEquals(0xFFFF9838.toInt(), snap.colorArgb)
+        assertEquals(0.65f, snap.brightness, 0.001f)
+        assertEquals(LedEffectType.BREATHING, snap.activeEffect)
+        assertEquals(LedEffectSpeed.LOW, snap.effectSpeed)
+    }
 }

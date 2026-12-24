@@ -18,7 +18,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
@@ -94,9 +93,9 @@ private data class RainDropSpec(
 /**
  * Cielo vivo ligero para buró:
  * - Un único reloj de animación compartido (`rememberInfiniteTransition`) y cero objetos por frame.
- * - Siluetas de horizonte/cerros cacheadas en `drawWithCache` (solo se reconstruyen al cambiar tamaño).
  * - Dos capas de nubes con parallax lento, sol/luna en arco real, estrellas con parpadeo irregular
  *   y lluvia suave únicamente cuando el clima real es lluvia/tormenta.
+ * - Fondo atmosférico continuo sin bandas oscuras inferiores.
  * - En modo noche rojo se reduce a su versión mínima oscura (sin nubes brillantes ni efecto lámpara).
  */
 @Composable
@@ -204,25 +203,7 @@ fun DynamicSkyBackground(
                 val w = size.width
                 val h = size.height
 
-                // Cerros lejanos y cercanos cacheados por tamaño (cero Path por frame).
-                val backHills = Path().apply {
-                    moveTo(0f, h)
-                    lineTo(0f, h * 0.78f)
-                    cubicTo(w * 0.18f, h * 0.68f, w * 0.34f, h * 0.76f, w * 0.52f, h * 0.72f)
-                    cubicTo(w * 0.70f, h * 0.67f, w * 0.85f, h * 0.77f, w, h * 0.71f)
-                    lineTo(w, h)
-                    close()
-                }
-                val frontHills = Path().apply {
-                    moveTo(0f, h)
-                    lineTo(0f, h * 0.86f)
-                    cubicTo(w * 0.22f, h * 0.79f, w * 0.42f, h * 0.90f, w * 0.66f, h * 0.82f)
-                    cubicTo(w * 0.82f, h * 0.77f, w * 0.92f, h * 0.86f, w, h * 0.83f)
-                    lineTo(w, h)
-                    close()
-                }
-
-                // Gradiente base según hora real
+                // Gradiente base según hora real (sin bandas oscuras horizontales en la parte inferior).
                 val idx = SkyKeyframes.indexOfLast { it.minute <= clampedMin }
                     .coerceIn(0, SkyKeyframes.lastIndex - 1)
                 val a = SkyKeyframes[idx]
@@ -258,9 +239,6 @@ fun DynamicSkyBackground(
                     0.56f to midColor,
                     1.0f to bottomColor
                 )
-
-                val backRidgeColor = lerp(bottomColor, Color.Black, if (isNightRed) 0.58f else 0.42f)
-                val frontRidgeColor = lerp(bottomColor, Color.Black, if (isNightRed) 0.78f else 0.68f)
 
                 val isDayBody = clampedMin in 360..1170
                 val arcProgress = if (isDayBody) {
@@ -379,11 +357,7 @@ fun DynamicSkyBackground(
                         }
                     }
 
-                    // 5. Silueta de cerros / horizonte para profundidad tranquila
-                    drawPath(path = backHills, color = backRidgeColor)
-                    drawPath(path = frontHills, color = frontRidgeColor)
-
-                    // 6. Lluvia suave solo si el clima real es lluvia/tormenta (y muy tenue en modo rojo)
+                    // 5. Lluvia suave solo si el clima real es lluvia/tormenta (y muy tenue en modo rojo)
                     if (isRaining) {
                         val normT = twinklePhase / ((2.0 * PI).toFloat() * 12f)
                         val strokePx = 1.2.dp.toPx()

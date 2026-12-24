@@ -24,6 +24,9 @@ import com.example.data.AlarmRepository
 import com.example.data.AmbientLightController
 import com.example.data.AppDiagnosticLogger
 import com.example.data.BleLedController
+import com.example.data.FLASHLIGHT_SAFETY_TIMEOUT_MS
+import com.example.data.FlashlightController
+import com.example.data.LedStateSnapshot
 import com.example.data.LyricsRepository
 import com.example.data.MediaSessionRepository
 import com.example.data.MusicLightReactor
@@ -33,6 +36,7 @@ import com.example.data.RemoteVersionInfo
 import com.example.data.SettingsRepository
 import com.example.data.WeatherRepository
 import com.example.data.deriveBeatPalette
+import com.example.data.resolveFlashlightNotice
 import com.example.model.AmbientLightMode
 import com.example.model.BatteryStatus
 import com.example.model.BleConnectionState
@@ -111,6 +115,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     val mediaRepo = MediaSessionRepository(appContext)
     val lyricsRepo = LyricsRepository()
     val bleController = BleLedController(appContext)
+    val flashlightController = FlashlightController(appContext)
     val musicLightReactor = MusicLightReactor(appContext)
     val otaRepo = OtaUpdateRepository(appContext)
 
@@ -203,6 +208,12 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private val _isBurnInShiftPaused = MutableStateFlow(false)
     val isBurnInShiftPaused: StateFlow<Boolean> = _isBurnInShiftPaused.asStateFlow()
 
+    private val _isFlashlightOn = MutableStateFlow(false)
+    val isFlashlightOn: StateFlow<Boolean> = _isFlashlightOn.asStateFlow()
+
+    private val _flashlightNotice = MutableStateFlow<String?>(null)
+    val flashlightNotice: StateFlow<String?> = _flashlightNotice.asStateFlow()
+
     private var ledTimerJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var generalTimerJob: Job? = null
@@ -212,6 +223,10 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private var burnInTestJob: Job? = null
     private var burnInInactivityJob: Job? = null
     private var burnInShiftPauseJob: Job? = null
+    private var flashlightTimeoutJob: Job? = null
+    private var flashlightLedOnJob: Job? = null
+    private var flashlightNoticeJob: Job? = null
+    private var savedLedSnapshot: LedStateSnapshot? = null
     private var lastInteractionElapsedMs = 0L
     private var hasInitializedDuoCard = false
     private var userManuallyDisconnectedBle = false
@@ -386,6 +401,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onForegroundStopped() {
+        turnOffFlashlight("salida a segundo plano")
         ambientLightController.stop()
         burnInInactivityJob?.cancel()
         burnInShiftPauseJob?.cancel()
@@ -393,6 +409,8 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        turnOffFlashlight("cierre de la app")
+        flashlightController.unregister()
         runCatching { appContext.unregisterReceiver(systemBroadcastReceiver) }
         ledEffectJob?.cancel()
         sunriseRampJob?.cancel()
@@ -546,6 +564,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openSetupWizard(initialTab: SettingsTab = SettingsTab.GENERAL) {
+        turnOffFlashlight("apertura de ajustes")
         hasCheckedOtaThisConfigOpen = false
         _selectedSettingsTab.value = initialTab
         _isSettingsOpen.value = true
@@ -1061,6 +1080,133 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleLedPower() {
         val targetOn = !bleController.isLedPowerOn.value
         sendLedPower(targetOn)
+    }
+
+    // --- Flashlight Mode (Camera torch + BJ_LED_M white with full prior LED state restore) ---
+
+    fun toggleFlashlight() {
+        if (_isFlashlightOn.value) {
+            turnOffFlashlight("usuario")
+        } else {
+            turnOnFlashlight()
+        }
+    }
+
+    private fun turnOnFlashlight() {
+        flashlightTimeoutJob?.cancel()
+        val s = settings.value
+        val bleConnected = bleController.connectionState.value == BleConnectionState.CONNECTED
+        var ledTurnedOn = false
+
+        if (bleConnected) {
+            if (savedLedSnapshot == null) {
+                savedLedSnapshot = LedStateSnapshot(
+                    wasPowerOn = bleController.isLedPowerOn.value,
+                    colorArgb = s.ledColorArgb,
+                    brightness = s.ledBrightness,
+                    activeEffect = _activeLedEffect.value,
+                    effectSpeed = _ledEffectSpeed.value
+                )
+            }
+            stopLedEffect()
+            ledTurnedOn = true
+            flashlightLedOnJob?.cancel()
+            flashlightLedOnJob = viewModelScope.launch {
+                bleController.sendPower(true)
+                delay(55L)
+                if (!_isFlashlightOn.value) return@launch
+                bleController.sendColor(
+                    colorArgb = 0xFFFFFFFF.toInt(),
+                    brightness = 1.0f,
+                    calibration = s.ledCalibration,
+                    isContinuousUpdate = false
+                )
+            }
+        }
+
+        val torchTurnedOn = if (flashlightController.hasFlash) {
+            flashlightController.setTorch(true)
+        } else {
+            false
+        }
+
+        val active = torchTurnedOn || ledTurnedOn
+        _isFlashlightOn.value = active
+
+        val notice = resolveFlashlightNotice(torchTurnedOn = torchTurnedOn, ledTurnedOn = ledTurnedOn)
+        if (notice != null) {
+            showFlashlightNotice(notice)
+        }
+
+        if (active) {
+            AppDiagnosticLogger.logInfo(
+                "Linterna",
+                "Linterna encendida (flash=$torchTurnedOn, led=$ledTurnedOn, auto-apagado=5 min)."
+            )
+            flashlightTimeoutJob = viewModelScope.launch {
+                delay(FLASHLIGHT_SAFETY_TIMEOUT_MS)
+                turnOffFlashlight("auto-apagado de seguridad (5 min)")
+            }
+        }
+    }
+
+    fun turnOffFlashlight(reason: String = "usuario") {
+        flashlightTimeoutJob?.cancel()
+        flashlightTimeoutJob = null
+        flashlightLedOnJob?.cancel()
+        flashlightLedOnJob = null
+
+        val wasActive = _isFlashlightOn.value
+        val snapshot = savedLedSnapshot
+        savedLedSnapshot = null
+
+        if (flashlightController.hasFlash && (wasActive || flashlightController.isTorchOn.value)) {
+            flashlightController.setTorch(false)
+        }
+
+        if (snapshot != null && bleController.connectionState.value == BleConnectionState.CONNECTED) {
+            val cal = settings.value.ledCalibration
+            if (snapshot.wasPowerOn) {
+                if (snapshot.activeEffect != LedEffectType.NONE) {
+                    _ledEffectSpeed.value = snapshot.effectSpeed
+                    startLedEffect(snapshot.activeEffect)
+                } else {
+                    viewModelScope.launch {
+                        bleController.sendPower(true)
+                        delay(55L)
+                        bleController.sendColor(
+                            colorArgb = snapshot.colorArgb,
+                            brightness = snapshot.brightness,
+                            calibration = cal,
+                            isContinuousUpdate = false
+                        )
+                    }
+                }
+            } else {
+                stopLedEffect()
+                bleController.sendPower(false)
+                bleController.markPowerOffStateLocally()
+            }
+        }
+
+        if (wasActive) {
+            _isFlashlightOn.value = false
+            AppDiagnosticLogger.logInfo("Linterna", "Linterna apagada ($reason).")
+            if (reason.contains("seguridad")) {
+                showFlashlightNotice("Linterna apagada por seguridad (5 min)")
+            }
+        }
+    }
+
+    private fun showFlashlightNotice(message: String) {
+        flashlightNoticeJob?.cancel()
+        _flashlightNotice.value = message
+        flashlightNoticeJob = viewModelScope.launch {
+            delay(4_000L)
+            if (_flashlightNotice.value == message) {
+                _flashlightNotice.value = null
+            }
+        }
     }
 
     fun sendLedPower(on: Boolean) {

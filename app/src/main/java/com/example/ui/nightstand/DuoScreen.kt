@@ -69,8 +69,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -107,6 +109,7 @@ import com.example.ui.components.MiniAlmaStateMode
 import com.example.ui.components.TrackSwipeBox
 import com.example.ui.components.deriveMusicAccentColor
 import com.example.ui.components.formatDurationPair
+import com.example.ui.components.isBrightDaySky
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroCardBorder
 import com.example.ui.theme.BuroCardScrim
@@ -117,6 +120,7 @@ import com.example.ui.theme.BuroNightRed
 import com.example.ui.theme.BuroObsidian
 import com.example.ui.theme.BuroSurfaceElevated
 import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.PlusJakartaFontFamily
 import kotlin.math.roundToInt
 
 @Composable
@@ -189,18 +193,40 @@ fun DuoScreen(
         }
     }
 
-    val primaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroIvory
+    val isNight = ambientMode == AmbientLightMode.NIGHT
+    val brightSky = isBrightDaySky(minuteOfDay, ambientMode)
+    val primaryText = if (isNight) BuroNightRed else BuroIvory
     val clockColor = resolveClockTextColor(clockColorPreset, ambientMode)
     val clockFamily = resolveClockFontFamily(clockFontStyle)
     val clockWeight = resolveClockFontWeight(clockFontWeight)
     val monoScale = if (clockFontStyle == ClockFontStyle.JETBRAINS_MONO) 0.86f else 1f
-    val secondaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed.copy(alpha = 0.65f) else BuroMuted
-    val warmAccent = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroAmber
+    val secondaryText = if (isNight) BuroNightRed.copy(alpha = 0.65f) else BuroMuted
+    val warmAccent = if (isNight) BuroNightRed else BuroAmber
+    val chipBg = when {
+        isNight -> Color(0x9E140202)
+        brightSky -> Color(0xCE080C14)
+        else -> Color(0xB8080D16)
+    }
+    val chipBorder = when {
+        isNight -> BuroNightRed.copy(alpha = 0.34f)
+        brightSky -> Color.White.copy(alpha = 0.24f)
+        else -> Color.White.copy(alpha = 0.16f)
+    }
+    val pillTextColor = if (isNight) BuroNightRed.copy(alpha = 0.90f) else BuroIvory
+    val timeShadow = if (brightSky) {
+        Shadow(
+            color = Color(0x70040914),
+            offset = Offset(0f, 4f),
+            blurRadius = 18f
+        )
+    } else {
+        null
+    }
     val musicAccent = remember(music.albumArt, ambientMode) {
         deriveMusicAccentColor(music.albumArt, ambientMode)
     }
-    val cardBg = if (ambientMode == AmbientLightMode.NIGHT) Color(0x99120202) else BuroCardScrim
-    val cardBorder = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed.copy(alpha = 0.25f) else BuroCardBorder
+    val cardBg = if (isNight) Color(0x99120202) else BuroCardScrim
+    val cardBorder = if (isNight) BuroNightRed.copy(alpha = 0.25f) else BuroCardBorder
     val miniAlmaViewModel: MiniAlmaViewModel = viewModel()
     val miniAlmaState by miniAlmaViewModel.uiState.collectAsStateWithLifecycle()
     val almaDiscoBackdrop by animateColorAsState(
@@ -244,16 +270,25 @@ fun DuoScreen(
                             .testTag("duo_clock_tap")
                     ) {
                         if (clockCustomLabel.isNotBlank()) {
-                            Text(
-                                text = clockCustomLabel.trim(),
-                                style = MaterialTheme.typography.labelLarge,
-                                letterSpacing = 1.2.sp,
-                                color = warmAccent.copy(alpha = 0.9f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = chipBg,
+                                border = BorderStroke(1.dp, chipBorder),
                                 modifier = Modifier.testTag("duo_clock_custom_label")
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            ) {
+                                Text(
+                                    text = clockCustomLabel.trim(),
+                                    fontFamily = PlusJakartaFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                    letterSpacing = 1.2.sp,
+                                    color = warmAccent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
                         }
                         Text(
                             text = formattedTime,
@@ -263,21 +298,33 @@ fun DuoScreen(
                                 fontSize = duoTimeSp,
                                 lineHeight = duoTimeSp,
                                 letterSpacing = (-3).sp,
-                                fontFeatureSettings = "tnum"
+                                fontFeatureSettings = "tnum",
+                                shadow = timeShadow
                             ),
                             color = clockColor,
                             maxLines = 1,
                             modifier = Modifier.testTag("duo_clock_time")
                         )
                         if (clockShowDate) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = formattedDate,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = secondaryText,
-                                maxLines = 1,
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = chipBg,
+                                border = BorderStroke(1.dp, chipBorder),
                                 modifier = Modifier.testTag("duo_clock_date")
-                            )
+                            ) {
+                                Text(
+                                    text = formattedDate,
+                                    fontFamily = PlusJakartaFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = (18f * clockSize.scaleFactor).coerceIn(16f, 22f).sp,
+                                    letterSpacing = 0.2.sp,
+                                    color = pillTextColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                     }
 
@@ -426,12 +473,23 @@ fun DuoScreen(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     if (clockCustomLabel.isNotBlank()) {
-                        Text(
-                            text = clockCustomLabel.trim(),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = warmAccent,
-                            maxLines = 1
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = chipBg,
+                            border = BorderStroke(1.dp, chipBorder)
+                        ) {
+                            Text(
+                                text = clockCustomLabel.trim(),
+                                fontFamily = PlusJakartaFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                letterSpacing = 1.1.sp,
+                                color = warmAccent,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
                     }
                     Text(
                         text = formattedTime,
@@ -439,16 +497,29 @@ fun DuoScreen(
                             fontFamily = clockFamily,
                             fontWeight = clockWeight,
                             fontSize = (78f * clockSize.scaleFactor * monoScale).coerceIn(58f, 90f).sp,
-                            fontFeatureSettings = "tnum"
+                            fontFeatureSettings = "tnum",
+                            shadow = timeShadow
                         ),
                         color = clockColor
                     )
                     if (clockShowDate) {
-                        Text(
-                            text = formattedDate,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = secondaryText
-                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = chipBg,
+                            border = BorderStroke(1.dp, chipBorder)
+                        ) {
+                            Text(
+                                text = formattedDate,
+                                fontFamily = PlusJakartaFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp,
+                                letterSpacing = 0.2.sp,
+                                color = pillTextColor,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
 

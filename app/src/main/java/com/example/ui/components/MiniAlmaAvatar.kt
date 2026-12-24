@@ -50,6 +50,7 @@ import app.rive.runtime.kotlin.core.File as RiveFile
 import app.rive.runtime.kotlin.core.Fit
 import app.rive.runtime.kotlin.core.Loop
 import app.rive.runtime.kotlin.core.RendererType
+import com.example.data.AppDiagnosticLogger
 import com.example.model.AmbientLightMode
 import kotlinx.coroutines.delay
 
@@ -238,6 +239,7 @@ fun MiniAlmaAvatar(
                         riveFile = readyFile,
                         uiState = uiState,
                         onRuntimeError = { reason ->
+                            AppDiagnosticLogger.logError("MiniAlma", "Error en vista Rive: $reason")
                             localRuntimeError = reason
                             onRiveReadyChanged(false, false, reason)
                         },
@@ -303,23 +305,17 @@ fun MiniAlmaAvatar(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = if (showLoadingOverlay) "Un momento…" else uiState.statusText,
+                    text = when {
+                        showLoadingOverlay -> "Un momento…"
+                        isAssetUnavailable -> "Animación no disponible"
+                        else -> uiState.statusText
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
                     color = primaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (isAssetUnavailable && (localRuntimeError ?: uiState.errorReason) != null) {
-                    Text(
-                        text = localRuntimeError ?: uiState.errorReason.orEmpty(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = secondaryText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
-                }
             }
         }
     }

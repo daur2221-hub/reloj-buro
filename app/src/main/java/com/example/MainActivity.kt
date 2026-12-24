@@ -122,6 +122,8 @@ class MainActivity : ComponentActivity() {
                 val isTemporarilyBright by viewModel.isTemporarilyBright.collectAsStateWithLifecycle()
                 val isAntiBurnInEngaged by viewModel.isAntiBurnInEngaged.collectAsStateWithLifecycle()
                 val isBurnInShiftPaused by viewModel.isBurnInShiftPaused.collectAsStateWithLifecycle()
+                val isFlashlightOn by viewModel.isFlashlightOn.collectAsStateWithLifecycle()
+                val flashlightNotice by viewModel.flashlightNotice.collectAsStateWithLifecycle()
                 val burnInTestVisible by viewModel.burnInTestVisible.collectAsStateWithLifecycle()
                 val currentLux by viewModel.currentLux.collectAsStateWithLifecycle()
                 val hasLightSensor by viewModel.hasLightSensor.collectAsStateWithLifecycle()
@@ -339,6 +341,9 @@ class MainActivity : ComponentActivity() {
                         onUserInteraction = viewModel::registerUserInteraction,
                         onWakeFromSleep = { viewModel.wakeFromSleep() },
                         onOpenSettings = { viewModel.openSetupWizard() },
+                        isFlashlightOn = isFlashlightOn,
+                        flashlightNotice = flashlightNotice,
+                        onToggleFlashlight = viewModel::toggleFlashlight,
                         onOpenOtaSettings = { viewModel.openSetupWizard(SettingsTab.ADVANCED) },
                         onDirectOtaUpdate = viewModel::downloadAndInstallFromBanner,
                         onDismissOtaBanner = viewModel::dismissOtaBanner,
@@ -464,6 +469,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun closeNightstandCleanly(reason: String) {
+        viewModel.turnOffFlashlight("cierre de modo buró: $reason")
         AppDiagnosticLogger.logInfo("MainActivity", "Cerrando modo buró: $reason")
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {

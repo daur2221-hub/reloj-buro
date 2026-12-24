@@ -132,6 +132,7 @@ fun SettingsTabBody(
     otaStatus: OtaStatus,
     diagnosticLogs: List<String>,
     lastCrashSummary: String?,
+    showOtaCardInAdvanced: Boolean = true,
     onBackToNightstand: () -> Unit,
     onOpenSystemClock: () -> Unit,
     onRequestLocationPermission: () -> Unit,
@@ -1228,7 +1229,8 @@ fun SettingsTabBody(
                 onTestLedPower = onTestLedPower,
                 onTestLedWarmColor = onTestLedWarmColor,
                 onResetConfiguration = onResetConfiguration,
-                onClearLogs = onClearLogs
+                onClearLogs = onClearLogs,
+                showOtaCard = showOtaCardInAdvanced
             )
         }
     }
@@ -1297,29 +1299,32 @@ fun SystemOtaAndLogsSection(
     onTestLedPower: (Boolean) -> Unit,
     onTestLedWarmColor: () -> Unit,
     onResetConfiguration: () -> Unit,
-    onClearLogs: () -> Unit
+    onClearLogs: () -> Unit,
+    showOtaCard: Boolean = true
 ) {
     var showBleAdvanced by remember { mutableStateOf(false) }
 
-    SetupSectionCard(title = "Versión y actualización OTA") {
-        Text(
-            text = "Instalada: v${BuildConfig.VERSION_NAME} (código ${BuildConfig.VERSION_CODE})",
-            style = MaterialTheme.typography.bodyLarge,
-            color = BuroIvory
-        )
+    if (showOtaCard) {
+        SetupSectionCard(title = "Versión y actualización OTA") {
+            Text(
+                text = "Instalada: v${BuildConfig.VERSION_NAME} (código ${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.bodyLarge,
+                color = BuroIvory
+            )
 
-        PermissionActionRow(
-            label = "Instalar apps desconocidas",
-            granted = permissions.hasInstallUnknownApps,
-            buttonText = "Abrir ajuste",
-            onAction = onOpenUnknownApps
-        )
+            PermissionActionRow(
+                label = "Instalar apps desconocidas",
+                granted = permissions.hasInstallUnknownApps,
+                buttonText = "Abrir ajuste",
+                onAction = onOpenUnknownApps
+            )
 
-        OtaStatusRow(
-            otaStatus = otaStatus,
-            onCheckUpdates = onCheckUpdates,
-            onDownloadAndInstall = onDownloadAndInstall
-        )
+            OtaStatusRow(
+                otaStatus = otaStatus,
+                onCheckUpdates = onCheckUpdates,
+                onDownloadAndInstall = onDownloadAndInstall
+            )
+        }
     }
 
     SetupSectionCard(title = "Avanzado") {
@@ -1452,79 +1457,84 @@ fun SystemOtaAndLogsSection(
                     }
                 }
             }
-        }
-    }
 
-    SetupSectionCard(title = "Mantenimiento y registro de eventos") {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = onResetConfiguration,
-                border = BorderStroke(1.dp, BuroError.copy(alpha = 0.6f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("reset_configuration_button")
-            ) {
-                Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = BuroError, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Reiniciar configuración", color = BuroError)
+            // Mantenimiento y registros permanecen dentro de la sección Avanzado colapsada.
+            Text(
+                text = "Mantenimiento y registro de eventos",
+                style = MaterialTheme.typography.titleSmall,
+                color = BuroIvory,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onResetConfiguration,
+                    border = BorderStroke(1.dp, BuroError.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("reset_configuration_button")
+                ) {
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = BuroError, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Reiniciar configuración", color = BuroError)
+                }
+
+                OutlinedButton(
+                    onClick = onClearLogs,
+                    border = BorderStroke(1.dp, BuroCardBorder),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = BuroMuted, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Limpiar log", color = BuroMuted)
+                }
             }
 
-            OutlinedButton(
-                onClick = onClearLogs,
-                border = BorderStroke(1.dp, BuroCardBorder),
-                modifier = Modifier.fillMaxWidth().height(46.dp)
-            ) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = BuroMuted, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Limpiar log", color = BuroMuted)
+            if (lastCrashSummary != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BuroError.copy(alpha = 0.14f))
+                        .border(1.dp, BuroError.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = lastCrashSummary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = BuroError
+                    )
+                }
             }
-        }
 
-        if (lastCrashSummary != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 100.dp, max = 200.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(BuroError.copy(alpha = 0.14f))
-                    .border(1.dp, BuroError.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .background(Color(0xFF06080D))
+                    .border(1.dp, BuroCardBorder, RoundedCornerShape(12.dp))
                     .padding(10.dp)
             ) {
-                Text(
-                    text = lastCrashSummary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    color = BuroError
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 100.dp, max = 200.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF06080D))
-                .border(1.dp, BuroCardBorder, RoundedCornerShape(12.dp))
-                .padding(10.dp)
-        ) {
-            if (diagnosticLogs.isEmpty()) {
-                Text(
-                    text = "Sin eventos registrados.",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    color = BuroMuted
-                )
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    items(diagnosticLogs.reversed()) { line ->
-                        Text(
-                            text = line,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            color = if (line.contains("ERROR") || line.contains("CRASH")) BuroError else BuroIvory.copy(alpha = 0.85f)
-                        )
+                if (diagnosticLogs.isEmpty()) {
+                    Text(
+                        text = "Sin eventos registrados.",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = BuroMuted
+                    )
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        items(diagnosticLogs.reversed()) { line ->
+                            Text(
+                                text = line,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = if (line.contains("ERROR") || line.contains("CRASH")) BuroError else BuroIvory.copy(alpha = 0.85f)
+                            )
+                        }
                     }
                 }
             }

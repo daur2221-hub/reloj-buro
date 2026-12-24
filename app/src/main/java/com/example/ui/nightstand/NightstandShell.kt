@@ -18,9 +18,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FlashlightOff
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,6 +117,9 @@ fun NightstandShell(
     onUserInteraction: () -> Unit,
     onWakeFromSleep: () -> Unit,
     onOpenSettings: () -> Unit,
+    isFlashlightOn: Boolean = false,
+    flashlightNotice: String? = null,
+    onToggleFlashlight: () -> Unit = {},
     onOpenOtaSettings: () -> Unit,
     onDirectOtaUpdate: (RemoteVersionInfo) -> Unit = {},
     onDismissOtaBanner: (Int) -> Unit,
@@ -425,6 +432,67 @@ fun NightstandShell(
                         contentDescription = "Abrir configuración",
                         tint = gearTint,
                         modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            // Corner flashlight button mirroring settings gear (camera flash + BJ_LED_M white)
+            val flashBg = when {
+                isFlashlightOn && effectiveUiAmbient == AmbientLightMode.NIGHT -> BuroNightRed.copy(alpha = 0.28f)
+                isFlashlightOn -> BuroAmber.copy(alpha = 0.28f)
+                else -> gearBg
+            }
+            val flashBorder = when {
+                isFlashlightOn && effectiveUiAmbient == AmbientLightMode.NIGHT -> BuroNightRed.copy(alpha = 0.72f)
+                isFlashlightOn -> BuroAmber.copy(alpha = 0.85f)
+                else -> gearBorder
+            }
+            val flashTint = when {
+                isFlashlightOn && effectiveUiAmbient == AmbientLightMode.NIGHT -> BuroNightRed
+                isFlashlightOn -> BuroAmber
+                else -> gearTint
+            }
+            IconButton(
+                onClick = onToggleFlashlight,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 6.dp, top = 4.dp)
+                    .size(48.dp)
+                    .testTag("flashlight_toggle_button")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(flashBg)
+                        .border(1.dp, flashBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isFlashlightOn) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                        contentDescription = if (isFlashlightOn) "Apagar linterna" else "Encender linterna",
+                        tint = flashTint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (flashlightNotice != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 56.dp, start = 20.dp, end = 20.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(gearBg)
+                        .border(1.dp, flashBorder, RoundedCornerShape(50))
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .testTag("flashlight_notice_pill")
+                ) {
+                    Text(
+                        text = flashlightNotice,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (effectiveUiAmbient == AmbientLightMode.NIGHT) BuroNightRed else Color.White.copy(alpha = 0.92f),
+                        maxLines = 1
                     )
                 }
             }
