@@ -4,14 +4,15 @@
 
 Su flujo se inspiró en el funcionamiento de Nightstand para construir desde cero un producto propio y práctico adaptado a sus necesidades diarias —inspirada en el funcionamiento de Nightstand—, y cualquier persona es bienvenida a usarla, adaptarla o modificarla según lo que necesite.
 
-**Versión actual: 0.1.24**
+**Versión actual: 0.1.26**
 
-## Qué hace hoy (v0.1.24)
+## Qué hace hoy (v0.1.26)
 
 - **Reloj personalizable y cielo dinámico:** Cielo vivo en la pantalla de reloj, con fondo vivo según la hora del día, fecha legible y reloj configurable en tipografía, grosor, tamaño, color, etiqueta personalizada, fecha, próxima alarma, clima mini y batería.
-- **Mini Alma:** Se precarga desde la apertura de la app y el GIF solo se muestra si todavía no está lista.
-- **Píldora superior:** Botones de linterna, temporizador, luz nocturna (con temporizador y color) y tira LED (encendido, color, brillo y escenas).
-- **Música del sistema:** Detecta cualquier app que reproduzca audio, con carátula, anterior / play-pausa / siguiente y volumen por Bluetooth, además de la cola de reproducción en el reproductor, con un botón que reemplaza la carátula para verla. En **Ajustes → Música** hay además una sonda de exploración MediaBrowser.
+- **Mini Alma:** Se precarga desde la apertura de la app y mantiene el GIF ya decodificado cubriendo el arranque inicial embebido del archivo `.riv` (`RiveCLIBootUp`) para evitar ver el logo de Rive; además el pager mantiene viva a Duo para regresar sin espera ni reinicio.
+- **Linterna y píldora superior:** Botón de linterna integrado (flash de cámara + blanco en tira LED con restauración del estado previo y auto-apagado de seguridad a los 5 minutos), además de temporizador, luz nocturna y control LED.
+- **Música del sistema y rejilla automática:** Detecta el reproductor activo con carátula, anterior / play-pausa / siguiente, volumen, botones solo de ícono (rejilla, cola y letra/EQ), cola y rejilla reemplazando la carátula con alturas iguales, y swipe horizontal reservado exclusivamente para cambiar de pantalla. Guarda automáticamente el historial de canciones reales con sus carátulas y, al tocar una, solicita su reproducción mediante `playFromSearch` público de la `MediaSession`.
+- **Ajustes ordenados:** Todas las pestañas principales y la sección de versión/OTA están visibles al entrar; solo las herramientas técnicas (QA de Mini Alma, diagnóstico en vivo, sonda MediaBrowser, prueba visible anti-quemadura, diagnóstico BLE y registros) quedan dentro de **Avanzado → Herramientas técnicas** colapsado.
 - **Modo noche rojo:** Tiñe toda la pantalla de rojo para no deslumbrar de noche.
 - **Protección AMOLED:** Anti-quemadura con movimiento de 1-2 px cada minuto, siempre, además de malla antipíxel, parpadeo RGB, atenuación nocturna programable y brillo controlado.
 - **Tira LED Bluetooth:** Control BLE directo de la tira `BJ_LED_M` con escenas por temperatura de color (Cálido, Neutro, Frío, Blanco puro y Día) y modo música rítmico (la luz sigue la música del teléfono).
@@ -20,7 +21,7 @@ Su flujo se inspiró en el funcionamiento de Nightstand para construir desde cer
 ## En camino / pendiente
 
 - **Analizador de luces en modo música:** Sigue pendiente, sin cambios en esta versión.
-- **Modo linterna:** Fichado para la versión 0.1.25.
+- **Exploración externa MediaBrowser:** Rechazada por YouTube Music (`onConnectionFailed`); se conserva la sonda solo como diagnóstico técnico.
 
 ## Requisitos
 

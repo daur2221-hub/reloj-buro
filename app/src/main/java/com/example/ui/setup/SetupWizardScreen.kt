@@ -184,7 +184,6 @@ fun SetupWizardScreen(
     modifier: Modifier = Modifier
 ) {
     var showSystemTabInWizard by remember { mutableStateOf(false) }
-    var showAdvancedMenu by remember { mutableStateOf(false) }
     var notificationPostError by remember { mutableStateOf<String?>(null) }
     var musicCheckError by remember { mutableStateOf<String?>(null) }
     var locationPermError by remember { mutableStateOf<String?>(null) }
@@ -262,81 +261,34 @@ fun SetupWizardScreen(
 
     val bodyContent: @Composable () -> Unit = {
         if (settings.isSetupCompleted) {
-            SetupSectionCard(title = "Versión y actualización OTA") {
-                Text(
-                    text = "Instalada: v${BuildConfig.VERSION_NAME} (código ${BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = BuroIvory
-                )
+            if (selectedSettingsTab == SettingsTab.GENERAL) {
+                SetupSectionCard(title = "Versión y actualización OTA") {
+                    Text(
+                        text = "Instalada: v${BuildConfig.VERSION_NAME} (código ${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = BuroIvory
+                    )
 
-                PermissionActionRow(
-                    label = "Instalar apps desconocidas",
-                    granted = permissions.hasInstallUnknownApps,
-                    buttonText = "Abrir ajuste",
-                    onAction = onOpenInstallUnknownAppsSettings
-                )
+                    PermissionActionRow(
+                        label = "Instalar apps desconocidas",
+                        granted = permissions.hasInstallUnknownApps,
+                        buttonText = "Abrir ajuste",
+                        onAction = onOpenInstallUnknownAppsSettings
+                    )
 
-                OtaStatusRow(
-                    otaStatus = otaStatus,
-                    onCheckUpdates = onCheckOtaUpdates,
-                    onDownloadAndInstall = onDownloadAndInstallOta
-                )
-            }
-
-            Surface(
-                onClick = { showAdvancedMenu = !showAdvancedMenu },
-                shape = RoundedCornerShape(16.dp),
-                color = if (showAdvancedMenu) BuroAmber.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
-                border = BorderStroke(1.dp, if (showAdvancedMenu) BuroAmber else BuroCardBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("settings_advanced_menu_toggle")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = if (showAdvancedMenu) BuroAmber else BuroMuted,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "Avanzado",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (showAdvancedMenu) BuroAmber else BuroIvory
-                            )
-                            Text(
-                                text = if (showAdvancedMenu) "Ocultar ajustes y herramientas técnicas" else "Ajustes, pruebas, diagnóstico y registros",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BuroMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = if (showAdvancedMenu) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (showAdvancedMenu) "Contraer Avanzado" else "Desplegar Avanzado",
-                        tint = if (showAdvancedMenu) BuroAmber else BuroMuted
+                    OtaStatusRow(
+                        otaStatus = otaStatus,
+                        onCheckUpdates = onCheckOtaUpdates,
+                        onDownloadAndInstall = onDownloadAndInstallOta
                     )
                 }
             }
 
-            if (showAdvancedMenu) {
-                SettingsTabBody(
-                    tab = selectedSettingsTab,
-                    settings = settings,
-                    permissions = permissions,
-                    dockDiagnostics = dockDiagnostics,
+            SettingsTabBody(
+                tab = selectedSettingsTab,
+                settings = settings,
+                permissions = permissions,
+                dockDiagnostics = dockDiagnostics,
                     hasLightSensor = hasLightSensor,
                     currentLux = currentLux,
                     weather = weather,
@@ -405,10 +357,9 @@ fun SetupWizardScreen(
                 onSelectBleProtocol = onSelectBleProtocol,
                 onTestLedPower = onTestLedPower,
                 onTestLedWarmColor = onTestLedWarmColor,
-                    onResetConfiguration = onResetConfiguration,
-                    onClearLogs = onClearLogs
-                )
-            }
+                onResetConfiguration = onResetConfiguration,
+                onClearLogs = onClearLogs
+            )
         } else if (showSystemTabInWizard) {
             SystemOtaAndLogsSection(
                 permissions = permissions,
@@ -679,10 +630,9 @@ fun SetupWizardScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (settings.isSetupCompleted) {
-                            if (showAdvancedMenu) {
-                                SettingsTab.entries.forEach { tab ->
+                            SettingsTab.entries.forEach { tab ->
                                 val selected = tab == selectedSettingsTab
-                                val hasOtaBadge = tab == SettingsTab.ADVANCED && otaStatus is OtaStatus.UpdateAvailable
+                                val hasOtaBadge = (tab == SettingsTab.GENERAL || tab == SettingsTab.ADVANCED) && otaStatus is OtaStatus.UpdateAvailable
                                 Surface(
                                     onClick = { onSelectSettingsTab(tab) },
                                     shape = RoundedCornerShape(14.dp),
@@ -706,7 +656,6 @@ fun SetupWizardScreen(
                                         )
                                     }
                                 }
-                            }
                             }
                         } else {
                             Text(
@@ -847,37 +796,35 @@ fun SetupWizardScreen(
                     }
 
                     if (settings.isSetupCompleted) {
-                        if (showAdvancedMenu) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                                    .testTag("settings_tabs_bar"),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                SettingsTab.entries.forEach { tab ->
-                                    val selected = tab == selectedSettingsTab
-                                    val hasOtaBadge = tab == SettingsTab.ADVANCED && otaStatus is OtaStatus.UpdateAvailable
-                                    Surface(
-                                        onClick = { onSelectSettingsTab(tab) },
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (selected) BuroAmber.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
-                                        border = BorderStroke(1.dp, if (selected || hasOtaBadge) BuroAmber else BuroCardBorder),
-                                        modifier = Modifier
-                                            .height(42.dp)
-                                            .testTag("settings_tab_${tab.name.lowercase()}")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .testTag("settings_tabs_bar"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SettingsTab.entries.forEach { tab ->
+                                val selected = tab == selectedSettingsTab
+                                val hasOtaBadge = (tab == SettingsTab.GENERAL || tab == SettingsTab.ADVANCED) && otaStatus is OtaStatus.UpdateAvailable
+                                Surface(
+                                    onClick = { onSelectSettingsTab(tab) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) BuroAmber.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+                                    border = BorderStroke(1.dp, if (selected || hasOtaBadge) BuroAmber else BuroCardBorder),
+                                    modifier = Modifier
+                                        .height(42.dp)
+                                        .testTag("settings_tab_${tab.name.lowercase()}")
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(
-                                            modifier = Modifier.padding(horizontal = 14.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = if (hasOtaBadge) "${tab.label} •" else tab.label,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = if (selected) BuroAmber else BuroIvory,
-                                                maxLines = 1
-                                            )
-                                        }
+                                        Text(
+                                            text = if (hasOtaBadge) "${tab.label} •" else tab.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) BuroAmber else BuroIvory,
+                                            maxLines = 1
+                                        )
                                     }
                                 }
                             }

@@ -106,7 +106,6 @@ import com.example.ui.components.EqWaveform
 import com.example.ui.components.InstagramLyricsView
 import com.example.ui.components.MiniAlmaAvatar
 import com.example.ui.components.MiniAlmaStateMode
-import com.example.ui.components.TrackSwipeBox
 import com.example.ui.components.deriveMusicAccentColor
 import com.example.ui.components.formatDurationPair
 import com.example.ui.components.isBrightDaySky
@@ -369,6 +368,7 @@ fun DuoScreen(
                 ) {
                     VerticalPager(
                         state = verticalPagerState,
+                        beyondViewportPageCount = (cards.size - 1).coerceAtLeast(1),
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -785,70 +785,59 @@ private fun DuoCardBody(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    TrackSwipeBox(
-                        onPrevious = onPreviousTrack,
-                        onNext = onNextTrack,
-                        onHorizontalLockChanged = onHorizontalLockChanged,
-                        swipeThreshold = 42.dp,
+                    Row(
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("duo_music_header_swipe_zone")
+                            .clickable(onClick = onOpenMusicApp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        val bmp = music.albumArt
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(BuroSurfaceElevated)
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                .testTag("duo_music_open_app"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            val bmp = music.albumArt
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(BuroSurfaceElevated)
-                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onOpenMusicApp)
-                                    .testTag("duo_music_open_app"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (bmp != null) {
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = music.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MusicNote,
-                                        contentDescription = "Abrir reproductor",
-                                        tint = musicAccent,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = music.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = "Abrir reproductor",
+                                    tint = musicAccent,
+                                    modifier = Modifier.size(26.dp)
+                                )
                             }
+                        }
 
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable(onClick = onOpenMusicApp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = music.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = primaryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = music.artist,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = secondaryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = music.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = primaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = music.artist,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -924,48 +913,38 @@ private fun DuoCardBody(
                         )
                     }
                 } else {
-                    TrackSwipeBox(
-                        onPrevious = onPreviousTrack,
-                        onNext = onNextTrack,
-                        onHorizontalLockChanged = onHorizontalLockChanged,
-                        swipeThreshold = 46.dp,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
                             .heightIn(min = 104.dp)
-                            .testTag("duo_music_stage_swipe_zone")
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(duoLyricsBg)
+                            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .clickable(onClick = onOpenMusicApp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(duoLyricsBg)
-                                .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .clickable(onClick = onOpenMusicApp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (showLyricsView) {
-                                InstagramLyricsView(
-                                    lyricsState = lyricsState,
-                                    positionMs = music.positionMs,
-                                    durationMs = music.durationMs,
-                                    primaryText = primaryText,
-                                    secondaryText = secondaryText,
-                                    accent = musicAccent,
-                                    compact = true,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                EqWaveform(
-                                    isPlaying = music.isPlaying,
-                                    barColor = musicAccent,
-                                    barCount = 14,
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.75f)
-                                        .height(22.dp)
-                                )
-                            }
+                        if (showLyricsView) {
+                            InstagramLyricsView(
+                                lyricsState = lyricsState,
+                                positionMs = music.positionMs,
+                                durationMs = music.durationMs,
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                accent = musicAccent,
+                                compact = true,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            EqWaveform(
+                                isPlaying = music.isPlaying,
+                                barColor = musicAccent,
+                                barCount = 14,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.75f)
+                                    .height(22.dp)
+                            )
                         }
                     }
                 }

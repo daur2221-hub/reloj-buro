@@ -555,4 +555,85 @@ class BuroLogicTest {
         assertEquals(LedEffectType.BREATHING, snap.activeEffect)
         assertEquals(LedEffectSpeed.LOW, snap.effectSpeed)
     }
+
+    @Test
+    fun musicHistoryHelpers_deduplicateSortAndFilterSampleTracks() {
+        assertFalse(com.example.data.isRecordableTrack("Midnight City (Demo)", "M83", isSampleData = true))
+        assertFalse(com.example.data.isRecordableTrack("Midnight City (Demo)", "M83", isSampleData = false))
+        assertFalse(com.example.data.isRecordableTrack("Sin título", "Artista", isSampleData = false))
+        assertFalse(com.example.data.isRecordableTrack("   ", "Artista", isSampleData = false))
+        assertTrue(com.example.data.isRecordableTrack("Nights", "Frank Ocean", isSampleData = false))
+
+        var list = com.example.data.recordTrackInHistory(
+            existing = emptyList(),
+            title = "Track One",
+            artist = "Artist A",
+            nowMs = 1_000L,
+            artFileName = "art_1.jpg"
+        )
+        list = com.example.data.recordTrackInHistory(
+            existing = list,
+            title = "Track Two",
+            artist = "Artist B",
+            nowMs = 2_000L,
+            artFileName = null
+        )
+        // Reproducir de nuevo Track One incrementa playCount y conserva su artFileName.
+        list = com.example.data.recordTrackInHistory(
+            existing = list,
+            title = "  track   one ",
+            artist = "artist a",
+            nowMs = 3_000L,
+            artFileName = null,
+            incrementPlayCount = true
+        )
+        assertEquals(2, list.size)
+        assertEquals("Track One", list[0].title)
+        assertEquals(2, list[0].playCount)
+        assertEquals("art_1.jpg", list[0].artFileName)
+
+        // Actualizar solo carátula sin incrementar contador.
+        list = com.example.data.recordTrackInHistory(
+            existing = list,
+            title = "Track Two",
+            artist = "Artist B",
+            nowMs = 4_000L,
+            artFileName = "art_2.jpg",
+            incrementPlayCount = false
+        )
+        val trackTwo = list.first { it.title == "Track Two" }
+        assertEquals(1, trackTwo.playCount)
+        assertEquals("art_2.jpg", trackTwo.artFileName)
+
+        // Respetar tope máximo.
+        val capped = (1..30).fold(emptyList<com.example.model.MusicHistoryEntry>()) { acc, i ->
+            com.example.data.recordTrackInHistory(acc, "Song $i", "Artist $i", nowMs = i.toLong(), maxItems = 24)
+        }
+        assertEquals(24, capped.size)
+        assertEquals("Song 30", capped.first().title)
+    }
+
+    @Test
+    fun playFromSearchQuery_omitsPlaceholderArtistAndTrims() {
+        assertEquals(
+            "Nights Frank Ocean",
+            com.example.data.buildPlayFromSearchQuery("  Nights ", " Frank Ocean  ")
+        )
+        assertEquals(
+            "Solo Tema",
+            com.example.data.buildPlayFromSearchQuery("Solo Tema", "Reproductor del sistema")
+        )
+        assertEquals(
+            "Otro Tema",
+            com.example.data.buildPlayFromSearchQuery("Otro Tema", "   ")
+        )
+    }
+
+    @Test
+    fun miniAlmaBootCoverConstants_arePositiveAndPreserveContract() {
+        assertTrue(com.example.ui.components.MiniAlmaRiveContract.RIVE_BOOT_COVER_SEC >= 1.2f)
+        assertTrue(com.example.ui.components.MiniAlmaRiveContract.RIVE_BOOT_FALLBACK_MAX_MS >= 1_800L)
+        assertEquals("mini_alma_artboard", com.example.ui.components.MiniAlmaRiveContract.ARTBOARD_NAME)
+        assertEquals("MiniAlma", com.example.ui.components.MiniAlmaRiveContract.STATE_MACHINE_NAME)
+    }
 }

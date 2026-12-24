@@ -53,7 +53,9 @@ import com.example.model.GeneralTimerState
 import com.example.model.LedEffectSpeed
 import com.example.model.LedEffectType
 import com.example.model.LyricsState
+import android.graphics.Bitmap
 import com.example.model.MediaQueueItem
+import com.example.model.MusicHistoryEntry
 import com.example.model.MusicLightPalette
 import com.example.model.MusicLightStyle
 import com.example.model.MusicTrackState
@@ -87,9 +89,13 @@ fun NightstandShell(
     activeDuoCard: DuoCardType,
     weather: WeatherData,
     music: MusicTrackState,
+    musicHistory: List<MusicHistoryEntry> = emptyList(),
+    musicHistoryArt: Map<String, Bitmap> = emptyMap(),
     lyricsState: LyricsState,
     showLyricsView: Boolean,
     showQueueView: Boolean = false,
+    showGridView: Boolean = false,
+    gridStatusMessage: String? = null,
     queueItems: List<MediaQueueItem> = emptyList(),
     queueStatusMessage: String = "La app de música no comparte su cola",
     musicLaunchError: String?,
@@ -129,6 +135,8 @@ fun NightstandShell(
     onPreviousTrack: () -> Unit,
     onToggleLyricsView: () -> Unit,
     onToggleQueueView: () -> Unit = {},
+    onToggleGridView: () -> Unit = {},
+    onPlayHistoryEntry: (MusicHistoryEntry) -> Unit = {},
     onSkipToQueueItem: (Long) -> Unit = {},
     onOpenMusicApp: () -> Unit,
     onSetMediaVolume: (Float) -> Unit,
@@ -174,10 +182,7 @@ fun NightstandShell(
         deriveMusicAccentColor(music.albumArt, effectiveUiAmbient)
     }
 
-    var isTrackSwipeActive by remember { mutableStateOf(false) }
-
     LaunchedEffect(pagerState.currentPage) {
-        isTrackSwipeActive = false
         onUserInteraction()
     }
 
@@ -203,7 +208,7 @@ fun NightstandShell(
             weatherCondition = weather.condition
         )
 
-        // 2. Main 4-screen horizontal pager with subtle minute-based anti-burn-in offset
+        // 2. Main 4-screen horizontal pager kept alive so Duo/Mini Alma doesn't restart RiveCLIBootUp
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -212,7 +217,7 @@ fun NightstandShell(
         ) {
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = !isTrackSwipeActive,
+                beyondViewportPageCount = (pages.size - 1).coerceAtLeast(1),
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("nightstand_pager")
@@ -265,15 +270,18 @@ fun NightstandShell(
                         onSetGeneralTimerMinutes = onSetGeneralTimerMinutes,
                         onStartOrResumeGeneralTimer = onStartOrResumeGeneralTimer,
                         onPauseGeneralTimer = onPauseGeneralTimer,
-                        onCancelGeneralTimer = onCancelGeneralTimer,
-                        onHorizontalLockChanged = { locked -> isTrackSwipeActive = locked }
+                        onCancelGeneralTimer = onCancelGeneralTimer
                     )
 
                     NightstandPage.MUSIC -> MusicScreen(
                         music = music,
+                        musicHistory = musicHistory,
+                        musicHistoryArt = musicHistoryArt,
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
                         showQueueView = showQueueView,
+                        showGridView = showGridView,
+                        gridStatusMessage = gridStatusMessage,
                         queueItems = queueItems,
                         queueStatusMessage = queueStatusMessage,
                         musicLaunchError = musicLaunchError,
@@ -281,13 +289,14 @@ fun NightstandShell(
                         ambientMode = effectiveUiAmbient,
                         onToggleLyricsView = onToggleLyricsView,
                         onToggleQueueView = onToggleQueueView,
+                        onToggleGridView = onToggleGridView,
+                        onPlayHistoryEntry = onPlayHistoryEntry,
                         onSkipToQueueItem = onSkipToQueueItem,
                         onOpenMusicApp = onOpenMusicApp,
                         onPrevious = onPreviousTrack,
                         onTogglePlayPause = onToggleMusicPlayPause,
                         onNext = onNextTrack,
-                        onSetMediaVolume = onSetMediaVolume,
-                        onHorizontalLockChanged = { locked -> isTrackSwipeActive = locked }
+                        onSetMediaVolume = onSetMediaVolume
                     )
 
                     NightstandPage.CLOCK -> ClockScreen(

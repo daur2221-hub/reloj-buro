@@ -29,6 +29,7 @@ import com.example.data.FlashlightController
 import com.example.data.LedStateSnapshot
 import com.example.data.LyricsRepository
 import com.example.data.MediaSessionRepository
+import com.example.data.MusicHistoryRepository
 import com.example.data.MusicLightReactor
 import com.example.data.OtaStatus
 import com.example.data.OtaUpdateRepository
@@ -36,6 +37,8 @@ import com.example.data.RemoteVersionInfo
 import com.example.data.SettingsRepository
 import com.example.data.WeatherRepository
 import com.example.data.deriveBeatPalette
+import com.example.data.isRecordableTrack
+import com.example.data.normalizeTrackKey
 import com.example.data.resolveFlashlightNotice
 import com.example.model.AmbientLightMode
 import com.example.model.BatteryStatus
@@ -59,6 +62,7 @@ import com.example.model.LightResponseSpeed
 import com.example.model.LyricsState
 import com.example.model.MediaBrowserProbeResult
 import com.example.model.MediaQueueItem
+import com.example.model.MusicHistoryEntry
 import com.example.model.MusicLightPalette
 import com.example.model.MusicLightStyle
 import com.example.model.NextAlarmInfo
@@ -113,6 +117,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     val weatherRepo = WeatherRepository(appContext)
     val alarmRepo = AlarmRepository(appContext)
     val mediaRepo = MediaSessionRepository(appContext)
+    val musicHistoryRepo = MusicHistoryRepository(appContext)
     val lyricsRepo = LyricsRepository()
     val bleController = BleLedController(appContext)
     val flashlightController = FlashlightController(appContext)
@@ -190,6 +195,12 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private val _showQueueView = MutableStateFlow(false)
     val showQueueView: StateFlow<Boolean> = _showQueueView.asStateFlow()
 
+    private val _showGridView = MutableStateFlow(false)
+    val showGridView: StateFlow<Boolean> = _showGridView.asStateFlow()
+
+    private val _gridStatusMessage = MutableStateFlow<String?>(null)
+    val gridStatusMessage: StateFlow<String?> = _gridStatusMessage.asStateFlow()
+
     private val _musicLaunchError = MutableStateFlow<String?>(null)
     val musicLaunchError: StateFlow<String?> = _musicLaunchError.asStateFlow()
 
@@ -235,12 +246,16 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     private var hasCheckedOtaInSession = false
     private var lastBurnInConfigPair: Pair<BurnInMode, Int>? = null
     private var lastSunriseAlarmTriggerMs: Long? = null
+    private var lastCountedHistoryKey: String? = null
+    private var lastSavedArtHistoryKey: String? = null
 
     val ambientMode: StateFlow<AmbientLightMode> = ambientLightController.ambientMode
     val isTemporarilyBright: StateFlow<Boolean> = ambientLightController.isTemporarilyBrightForInteraction
     val currentLux: StateFlow<Float?> = ambientLightController.currentLux
     val hasLightSensor: StateFlow<Boolean> = ambientLightController.hasLightSensor
     val musicState = mediaRepo.trackState
+    val musicHistory: StateFlow<List<MusicHistoryEntry>> = musicHistoryRepo.history
+    val musicHistoryArt: StateFlow<Map<String, android.graphics.Bitmap>> = musicHistoryRepo.artBitmaps
     val queueItems: StateFlow<List<MediaQueueItem>> = mediaRepo.queueItems
     val activeQueueId: StateFlow<Long> = mediaRepo.activeQueueId
     val queueStatusMessage: StateFlow<String> = mediaRepo.queueStatusMessage
@@ -322,7 +337,7 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Auto-fetch LRCLIB lyrics when active track changes
+        // Auto-fetch LRCLIB lyrics and record played tracks automatically in history
         viewModelScope.launch {
             musicState
                 .map { Triple(it.title, it.artist, it.isSampleData) }
@@ -335,6 +350,31 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
                         _lyricsState.value = lyricsRepo.fetchLyrics(title, artist, isSample)
                     }
                 }
+        }
+
+        viewModelScope.launch {
+            musicState.collect { track ->
+                if (!isRecordableTrack(track.title, track.artist, track.isSampleData)) return@collect
+                val key = normalizeTrackKey(track.title, track.artist)
+                if (track.isPlaying && key != lastCountedHistoryKey) {
+                    lastCountedHistoryKey = key
+                    lastSavedArtHistoryKey = if (track.albumArt != null) key else null
+                    musicHistoryRepo.recordTrack(
+                        title = track.title,
+                        artist = track.artist,
+                        albumArt = track.albumArt,
+                        incrementPlayCount = true
+                    )
+                } else if (track.albumArt != null && key == lastCountedHistoryKey && lastSavedArtHistoryKey != key) {
+                    lastSavedArtHistoryKey = key
+                    musicHistoryRepo.recordTrack(
+                        title = track.title,
+                        artist = track.artist,
+                        albumArt = track.albumArt,
+                        incrementPlayCount = false
+                    )
+                }
+            }
         }
 
         // Minute-aligned clock, date, sky phase, alarm sync, and burn-in ticker
@@ -902,17 +942,41 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
     fun skipNext() = mediaRepo.skipToNext()
     fun skipPrevious() = mediaRepo.skipToPrevious()
     fun toggleLyricsView() {
-        val next = !_showLyricsView.value
-        _showLyricsView.value = next
-        if (next) _showQueueView.value = false
+        _showLyricsView.value = !_showLyricsView.value
     }
 
     fun toggleQueueView() {
         val next = !_showQueueView.value
         _showQueueView.value = next
         if (next) {
-            _showLyricsView.value = false
+            _showGridView.value = false
             mediaRepo.logQueueSnapshot()
+        }
+    }
+
+    fun toggleGridView() {
+        val next = !_showGridView.value
+        _showGridView.value = next
+        if (next) {
+            _showQueueView.value = false
+        }
+    }
+
+    fun playHistoryEntry(entry: MusicHistoryEntry) {
+        val (_, msg) = mediaRepo.playFromSearch(entry.title, entry.artist)
+        if (msg != null) {
+            showGridStatusMessage(msg)
+        }
+        _showGridView.value = false
+    }
+
+    private fun showGridStatusMessage(message: String) {
+        _gridStatusMessage.value = message
+        viewModelScope.launch {
+            delay(3_200L)
+            if (_gridStatusMessage.value == message) {
+                _gridStatusMessage.value = null
+            }
         }
     }
 

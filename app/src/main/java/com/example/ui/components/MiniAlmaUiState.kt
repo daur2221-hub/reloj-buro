@@ -26,6 +26,12 @@ object MiniAlmaRiveContract {
     /** Duración del crossfade suave entre GIF y Mini Alma real. */
     const val REVEAL_FADE_MS = 280
 
+    /** Tiempo de avance de la SM para cubrir la secuencia embebida `RiveCLIBootUp` del `.riv`. */
+    const val RIVE_BOOT_COVER_SEC = 1.6f
+
+    /** Techo de seguridad para liberar la cortina si el callback de avance se retrasa. */
+    const val RIVE_BOOT_FALLBACK_MAX_MS = 2_400L
+
     /** Duración estimada del estado despertando (3) antes de volver a reposo (0). */
     const val WAKE_SEQUENCE_DURATION_MS = 2_800L
 }

@@ -288,22 +288,6 @@ fun SettingsTabBody(
                         .fillMaxWidth()
                         .height(52.dp)
                 )
-
-                OutlinedButton(
-                    onClick = {
-                        onTriggerBurnInTest()
-                        onBackToNightstand()
-                    },
-                    border = BorderStroke(1.dp, BuroAmber.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                        .testTag("burn_in_visible_test_button")
-                ) {
-                    Icon(Icons.Rounded.Visibility, contentDescription = null, tint = BuroAmber, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Probar patrón visible 5s en el reloj", color = BuroAmber)
-                }
             }
 
             // Full digital clock customization with live preview before applying
@@ -793,73 +777,6 @@ fun SettingsTabBody(
                 )
             }
 
-            SetupSectionCard(title = "Sonda legal MediaBrowser (solo diagnóstico)") {
-                Text(
-                    text = "Consulta la API pública android.media.browse.MediaBrowser del reproductor activo sin credenciales ni APIs no oficiales.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = BuroMuted
-                )
-                OutlinedButton(
-                    onClick = onRunMediaBrowserProbe,
-                    enabled = !isProbingMediaBrowser,
-                    border = BorderStroke(1.dp, BuroAmber.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                        .testTag("media_browser_probe_button")
-                ) {
-                    Text(
-                        text = if (isProbingMediaBrowser) "Probando…" else "Probar exploración",
-                        color = BuroAmber
-                    )
-                }
-                DiagnosticStatusLine(
-                    label = "Resultado",
-                    value = mediaBrowserProbeResult.status,
-                    isOk = mediaBrowserProbeResult.isAccepted == true
-                )
-                if (!mediaBrowserProbeResult.packageName.isNullOrBlank()) {
-                    DiagnosticStatusLine(
-                        label = "Paquete",
-                        value = mediaBrowserProbeResult.packageName,
-                        isOk = true
-                    )
-                }
-                if (!mediaBrowserProbeResult.rootId.isNullOrBlank()) {
-                    DiagnosticStatusLine(
-                        label = "rootId",
-                        value = mediaBrowserProbeResult.rootId,
-                        isOk = true
-                    )
-                }
-                if (mediaBrowserProbeResult.itemCount != null) {
-                    DiagnosticStatusLine(
-                        label = "Elementos raíz",
-                        value = "${mediaBrowserProbeResult.itemCount}",
-                        isOk = mediaBrowserProbeResult.itemCount > 0
-                    )
-                }
-                Text(
-                    text = mediaBrowserProbeResult.detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = BuroMuted
-                )
-                if (mediaBrowserProbeResult.sampleTitles.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        mediaBrowserProbeResult.sampleTitles.forEach { sample ->
-                            Text(
-                                text = "• $sample",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = BuroIvory.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-
             SetupSectionCard(title = "Luces al ritmo de la música") {
                 PermissionActionRow(
                     label = "Audio del sistema (Visualizer / micrófono)",
@@ -1160,78 +1077,235 @@ fun SettingsTabBody(
                     onAction = onOpenBatteryOptimizationSettings
                 )
             }
-
-            SetupSectionCard(title = "Diagnóstico en vivo") {
-                val liveIsLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-                val miniAlmaSnap by MiniAlmaPreloader.snapshot.collectAsStateWithLifecycle()
-                DiagnosticStatusLine("Servicio monitor", if (dockDiagnostics.isServiceRunning) "Activo" else "Detenido", dockDiagnostics.isServiceRunning)
-                DiagnosticStatusLine("Cargador conectado", if (dockDiagnostics.isCharging) "Sí" else "No", dockDiagnostics.isCharging)
-                DiagnosticStatusLine("Orientación sistema", if (liveIsLandscape) "Horizontal" else "Vertical", liveIsLandscape)
-                DiagnosticStatusLine("Sensor físico", if (dockDiagnostics.isPhysicalLandscape) "Horizontal" else "Vertical", dockDiagnostics.isPhysicalLandscape)
-                DiagnosticStatusLine("Movimiento / reposo", if (dockDiagnostics.isStill) "En reposo" else "En movimiento", dockDiagnostics.isStill)
-                DiagnosticStatusLine(
-                    "Ventana vigilancia 60s",
-                    dockDiagnostics.surveillanceWindowRemainingSec?.let { "${it}s" } ?: "En espera",
-                    dockDiagnostics.surveillanceWindowRemainingSec != null
-                )
-                DiagnosticStatusLine("Bloqueo de pantalla", if (dockDiagnostics.isDeviceLocked) "Bloqueada" else "Desbloqueada", true)
-                DiagnosticStatusLine("Estado de pantalla", if (dockDiagnostics.isInteractive) "Encendida" else "Apagada", true)
-                DiagnosticStatusLine(
-                    "Auto-apertura",
-                    dockDiagnostics.autoDockPendingSeconds?.let { "En ${it}s…" }
-                        ?: if (dockDiagnostics.isCharging && (liveIsLandscape || dockDiagnostics.isPhysicalLandscape)) "Lista" else "En espera",
-                    dockDiagnostics.autoDockPendingSeconds != null || (dockDiagnostics.isCharging && (liveIsLandscape || dockDiagnostics.isPhysicalLandscape))
-                )
-                DiagnosticStatusLine("Permiso overlay", if (dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission) "Concedido" else "Falta", dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission)
-                DiagnosticStatusLine("Pantalla completa (fullScreenIntent)", if (dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission) "Concedido" else "Falta", dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission)
-                DiagnosticStatusLine("Protector DreamService", if (permissions.isDreamServiceEnabled) "Activo" else "No elegido", permissions.isDreamServiceEnabled)
-                DiagnosticStatusLine("Sin ahorro de batería", if (dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations) "Sí" else "Falta", dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations)
-                DiagnosticStatusLine(
-                    "Mini Alma (.riv precargado)",
-                    when {
-                        miniAlmaSnap.isReady -> "Lista (${miniAlmaSnap.rivLoadDurationMs ?: 0} ms)"
-                        miniAlmaSnap.isAssetMissing -> "Falta recurso"
-                        miniAlmaSnap.errorMessage != null -> "Error"
-                        else -> "Cargando…"
-                    },
-                    miniAlmaSnap.isReady
-                )
-                Text(
-                    text = "Última apertura Mini Alma: ${miniAlmaSnap.lastEntrySummary}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = BuroMuted
-                )
-                Text(
-                    text = "Último evento: ${dockDiagnostics.lastChargerEvent}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = BuroMuted
-                )
-            }
         }
 
         SettingsTab.ADVANCED -> {
-            MiniAlmaQaTestCard()
-            SystemOtaAndLogsSection(
-                permissions = permissions,
-                otaStatus = otaStatus,
-                diagnosticLogs = diagnosticLogs,
-                lastCrashSummary = lastCrashSummary,
-                bleConnectionState = bleConnectionState,
-                bleWritableChars = bleWritableChars,
-                bleSelectedWriteChar = bleSelectedWriteChar,
-                bleProtocol = bleProtocol,
-                bleLogs = bleLogs,
-                onOpenUnknownApps = onOpenInstallUnknownAppsSettings,
-                onCheckUpdates = onCheckOtaUpdates,
-                onDownloadAndInstall = onDownloadAndInstallOta,
-                onSelectBleWriteChar = onSelectBleWriteChar,
-                onSelectBleProtocol = onSelectBleProtocol,
-                onTestLedPower = onTestLedPower,
-                onTestLedWarmColor = onTestLedWarmColor,
-                onResetConfiguration = onResetConfiguration,
-                onClearLogs = onClearLogs,
-                showOtaCard = showOtaCardInAdvanced
-            )
+            var showTechnicalTools by remember { mutableStateOf(false) }
+
+            SetupSectionCard(title = "Versión y actualización OTA") {
+                Text(
+                    text = "Instalada: v${BuildConfig.VERSION_NAME} (código ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = BuroIvory
+                )
+                PermissionActionRow(
+                    label = "Instalar apps desconocidas",
+                    granted = permissions.hasInstallUnknownApps,
+                    buttonText = "Abrir ajuste",
+                    onAction = onOpenInstallUnknownAppsSettings
+                )
+                OtaStatusRow(
+                    otaStatus = otaStatus,
+                    onCheckUpdates = onCheckOtaUpdates,
+                    onDownloadAndInstall = onDownloadAndInstallOta
+                )
+            }
+
+            Surface(
+                onClick = { showTechnicalTools = !showTechnicalTools },
+                shape = RoundedCornerShape(16.dp),
+                color = if (showTechnicalTools) BuroAmber.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
+                border = BorderStroke(1.dp, if (showTechnicalTools) BuroAmber else BuroCardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("settings_advanced_menu_toggle")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = if (showTechnicalTools) BuroAmber else BuroMuted,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Herramientas técnicas",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (showTechnicalTools) BuroAmber else BuroIvory
+                            )
+                            Text(
+                                text = if (showTechnicalTools) "Ocultar pruebas, sondas, BLE y registros" else "Pruebas Mini Alma, diagnóstico en vivo, BLE y log",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BuroMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = if (showTechnicalTools) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (showTechnicalTools) "Contraer herramientas técnicas" else "Desplegar herramientas técnicas",
+                        tint = if (showTechnicalTools) BuroAmber else BuroMuted
+                    )
+                }
+            }
+
+            if (showTechnicalTools) {
+                MiniAlmaQaTestCard()
+
+                SetupSectionCard(title = "Diagnóstico en vivo") {
+                    val liveIsLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    val miniAlmaSnap by MiniAlmaPreloader.snapshot.collectAsStateWithLifecycle()
+                    DiagnosticStatusLine("Servicio monitor", if (dockDiagnostics.isServiceRunning) "Activo" else "Detenido", dockDiagnostics.isServiceRunning)
+                    DiagnosticStatusLine("Cargador conectado", if (dockDiagnostics.isCharging) "Sí" else "No", dockDiagnostics.isCharging)
+                    DiagnosticStatusLine("Orientación sistema", if (liveIsLandscape) "Horizontal" else "Vertical", liveIsLandscape)
+                    DiagnosticStatusLine("Sensor físico", if (dockDiagnostics.isPhysicalLandscape) "Horizontal" else "Vertical", dockDiagnostics.isPhysicalLandscape)
+                    DiagnosticStatusLine("Movimiento / reposo", if (dockDiagnostics.isStill) "En reposo" else "En movimiento", dockDiagnostics.isStill)
+                    DiagnosticStatusLine(
+                        "Ventana vigilancia 60s",
+                        dockDiagnostics.surveillanceWindowRemainingSec?.let { "${it}s" } ?: "En espera",
+                        dockDiagnostics.surveillanceWindowRemainingSec != null
+                    )
+                    DiagnosticStatusLine("Bloqueo de pantalla", if (dockDiagnostics.isDeviceLocked) "Bloqueada" else "Desbloqueada", true)
+                    DiagnosticStatusLine("Estado de pantalla", if (dockDiagnostics.isInteractive) "Encendida" else "Apagada", true)
+                    DiagnosticStatusLine(
+                        "Auto-apertura",
+                        dockDiagnostics.autoDockPendingSeconds?.let { "En ${it}s…" }
+                            ?: if (dockDiagnostics.isCharging && (liveIsLandscape || dockDiagnostics.isPhysicalLandscape)) "Lista" else "En espera",
+                        dockDiagnostics.autoDockPendingSeconds != null || (dockDiagnostics.isCharging && (liveIsLandscape || dockDiagnostics.isPhysicalLandscape))
+                    )
+                    DiagnosticStatusLine("Permiso overlay", if (dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission) "Concedido" else "Falta", dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission)
+                    DiagnosticStatusLine("Pantalla completa (fullScreenIntent)", if (dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission) "Concedido" else "Falta", dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission)
+                    DiagnosticStatusLine("Protector DreamService", if (permissions.isDreamServiceEnabled) "Activo" else "No elegido", permissions.isDreamServiceEnabled)
+                    DiagnosticStatusLine("Sin ahorro de batería", if (dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations) "Sí" else "Falta", dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations)
+                    DiagnosticStatusLine(
+                        "Mini Alma (.riv precargado)",
+                        when {
+                            miniAlmaSnap.isReady -> "Lista (${miniAlmaSnap.rivLoadDurationMs ?: 0} ms)"
+                            miniAlmaSnap.isAssetMissing -> "Falta recurso"
+                            miniAlmaSnap.errorMessage != null -> "Error"
+                            else -> "Cargando…"
+                        },
+                        miniAlmaSnap.isReady
+                    )
+                    Text(
+                        text = "Última apertura Mini Alma: ${miniAlmaSnap.lastEntrySummary}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BuroMuted
+                    )
+                    Text(
+                        text = "Último evento: ${dockDiagnostics.lastChargerEvent}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BuroMuted
+                    )
+                }
+
+                SetupSectionCard(title = "Sonda legal MediaBrowser (solo diagnóstico)") {
+                    Text(
+                        text = "Consulta la API pública android.media.browse.MediaBrowser del reproductor activo sin credenciales ni APIs no oficiales.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BuroMuted
+                    )
+                    OutlinedButton(
+                        onClick = onRunMediaBrowserProbe,
+                        enabled = !isProbingMediaBrowser,
+                        border = BorderStroke(1.dp, BuroAmber.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .testTag("media_browser_probe_button")
+                    ) {
+                        Text(
+                            text = if (isProbingMediaBrowser) "Probando…" else "Probar exploración",
+                            color = BuroAmber
+                        )
+                    }
+                    DiagnosticStatusLine(
+                        label = "Resultado",
+                        value = mediaBrowserProbeResult.status,
+                        isOk = mediaBrowserProbeResult.isAccepted == true
+                    )
+                    if (!mediaBrowserProbeResult.packageName.isNullOrBlank()) {
+                        DiagnosticStatusLine(
+                            label = "Paquete",
+                            value = mediaBrowserProbeResult.packageName,
+                            isOk = true
+                        )
+                    }
+                    if (!mediaBrowserProbeResult.rootId.isNullOrBlank()) {
+                        DiagnosticStatusLine(
+                            label = "rootId",
+                            value = mediaBrowserProbeResult.rootId,
+                            isOk = true
+                        )
+                    }
+                    if (mediaBrowserProbeResult.itemCount != null) {
+                        DiagnosticStatusLine(
+                            label = "Elementos raíz",
+                            value = "${mediaBrowserProbeResult.itemCount}",
+                            isOk = mediaBrowserProbeResult.itemCount > 0
+                        )
+                    }
+                    Text(
+                        text = mediaBrowserProbeResult.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BuroMuted
+                    )
+                    if (mediaBrowserProbeResult.sampleTitles.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            mediaBrowserProbeResult.sampleTitles.forEach { sample ->
+                                Text(
+                                    text = "• $sample",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    color = BuroIvory.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                SetupSectionCard(title = "Prueba visual anti-quemadura") {
+                    OutlinedButton(
+                        onClick = {
+                            onTriggerBurnInTest()
+                            onBackToNightstand()
+                        },
+                        border = BorderStroke(1.dp, BuroAmber.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .testTag("burn_in_visible_test_button")
+                    ) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, tint = BuroAmber, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Probar patrón visible 5s en el reloj", color = BuroAmber)
+                    }
+                }
+
+                SystemOtaAndLogsSection(
+                    permissions = permissions,
+                    otaStatus = otaStatus,
+                    diagnosticLogs = diagnosticLogs,
+                    lastCrashSummary = lastCrashSummary,
+                    bleConnectionState = bleConnectionState,
+                    bleWritableChars = bleWritableChars,
+                    bleSelectedWriteChar = bleSelectedWriteChar,
+                    bleProtocol = bleProtocol,
+                    bleLogs = bleLogs,
+                    onOpenUnknownApps = onOpenInstallUnknownAppsSettings,
+                    onCheckUpdates = onCheckOtaUpdates,
+                    onDownloadAndInstall = onDownloadAndInstallOta,
+                    onSelectBleWriteChar = onSelectBleWriteChar,
+                    onSelectBleProtocol = onSelectBleProtocol,
+                    onTestLedPower = onTestLedPower,
+                    onTestLedWarmColor = onTestLedWarmColor,
+                    onResetConfiguration = onResetConfiguration,
+                    onClearLogs = onClearLogs,
+                    showOtaCard = false
+                )
+            }
         }
     }
 }

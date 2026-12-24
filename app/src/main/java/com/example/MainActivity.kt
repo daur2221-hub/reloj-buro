@@ -135,9 +135,13 @@ class MainActivity : ComponentActivity() {
                 val weather by viewModel.weather.collectAsStateWithLifecycle()
                 val isWeatherLoading by viewModel.isWeatherLoading.collectAsStateWithLifecycle()
                 val music by viewModel.musicState.collectAsStateWithLifecycle()
+                val musicHistory by viewModel.musicHistory.collectAsStateWithLifecycle()
+                val musicHistoryArt by viewModel.musicHistoryArt.collectAsStateWithLifecycle()
                 val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
                 val showLyricsView by viewModel.showLyricsView.collectAsStateWithLifecycle()
                 val showQueueView by viewModel.showQueueView.collectAsStateWithLifecycle()
+                val showGridView by viewModel.showGridView.collectAsStateWithLifecycle()
+                val gridStatusMessage by viewModel.gridStatusMessage.collectAsStateWithLifecycle()
                 val queueItems by viewModel.queueItems.collectAsStateWithLifecycle()
                 val queueStatusMessage by viewModel.queueStatusMessage.collectAsStateWithLifecycle()
                 val mediaBrowserProbeResult by viewModel.mediaBrowserProbeResult.collectAsStateWithLifecycle()
@@ -311,9 +315,13 @@ class MainActivity : ComponentActivity() {
                         activeDuoCard = activeDuoCard,
                         weather = weather,
                         music = music,
+                        musicHistory = musicHistory,
+                        musicHistoryArt = musicHistoryArt,
                         lyricsState = lyricsState,
                         showLyricsView = showLyricsView,
                         showQueueView = showQueueView,
+                        showGridView = showGridView,
+                        gridStatusMessage = gridStatusMessage,
                         queueItems = queueItems,
                         queueStatusMessage = queueStatusMessage,
                         musicLaunchError = musicLaunchError,
@@ -353,6 +361,8 @@ class MainActivity : ComponentActivity() {
                         onPreviousTrack = viewModel::skipPrevious,
                         onToggleLyricsView = viewModel::toggleLyricsView,
                         onToggleQueueView = viewModel::toggleQueueView,
+                        onToggleGridView = viewModel::toggleGridView,
+                        onPlayHistoryEntry = viewModel::playHistoryEntry,
                         onSkipToQueueItem = viewModel::skipToQueueItem,
                         onOpenMusicApp = { viewModel.openActiveMediaApp(this@MainActivity) },
                         onSetMediaVolume = viewModel::setMediaVolume,

@@ -320,6 +320,15 @@ data class MediaQueueItem(
     val isActive: Boolean
 )
 
+data class MusicHistoryEntry(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val playCount: Int = 1,
+    val lastPlayedMs: Long = 0L,
+    val artFileName: String? = null
+)
+
 data class MediaBrowserProbeResult(
     val status: String = "Sin probar",
     val packageName: String? = null,

@@ -587,6 +587,45 @@ class MediaSessionRepository(private val context: Context) {
     }
 
     /**
+     * Solicita reproducción usando exclusivamente la API pública `playFromSearch`
+     * de la `MediaSession` activa (sin APIs internas ni credenciales).
+     */
+    fun playFromSearch(title: String, artist: String): Pair<Boolean, String?> {
+        if (activeController == null && hasNotificationListenerAccess()) {
+            refreshSessions()
+        }
+        val controller = activeController
+        if (controller == null) {
+            AppDiagnosticLogger.logInfo(
+                "Música",
+                "playFromSearch omitido: no hay sesión multimedia activa para '$title'."
+            )
+            return false to "No hay un reproductor activo conectado."
+        }
+        val query = buildPlayFromSearchQuery(title, artist)
+        if (query.isBlank()) {
+            return false to "Título de canción no válido."
+        }
+        val pkg = controller.packageName ?: "desconocido"
+        return runCatching {
+            val extras = Bundle().apply {
+                putString(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                putString(android.provider.MediaStore.EXTRA_MEDIA_TITLE, title.trim())
+                if (artist.isNotBlank()) {
+                    putString(android.provider.MediaStore.EXTRA_MEDIA_ARTIST, artist.trim())
+                }
+            }
+            controller.transportControls.playFromSearch(query, extras)
+            AppDiagnosticLogger.logInfo("Música", "playFromSearch enviado a $pkg: \"$query\".")
+            true to "Solicitud enviada: $title"
+        }.onFailure { err ->
+            AppDiagnosticLogger.logError("Música", "Fallo playFromSearch en $pkg para \"$query\"", err)
+        }.getOrElse {
+            false to "El reproductor rechazó la solicitud."
+        }
+    }
+
+    /**
      * Abre la aplicación dueña de la sesión multimedia activa (ej. YouTube Music, Spotify)
      * sin asumir ningún paquete concreto. Soporta pantalla bloqueada y desbloqueada:
      * 1) `MediaController.sessionActivity` (PendingIntent oficial del reproductor)

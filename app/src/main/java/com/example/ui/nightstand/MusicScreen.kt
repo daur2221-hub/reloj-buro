@@ -1,5 +1,6 @@
 package com.example.ui.nightstand
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -9,10 +10,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -42,29 +47,30 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AmbientLightMode
 import com.example.model.LyricsState
 import com.example.model.MediaQueueItem
+import com.example.model.MusicHistoryEntry
 import com.example.model.MusicTrackState
 import com.example.ui.components.EqWaveform
 import com.example.ui.components.InstagramLyricsView
-import com.example.ui.components.TrackSwipeBox
 import com.example.ui.components.deriveMusicAccentColor
 import com.example.ui.components.formatDurationPair
 import com.example.ui.theme.BuroCardBorder
@@ -73,13 +79,18 @@ import com.example.ui.theme.BuroIvory
 import com.example.ui.theme.BuroMuted
 import com.example.ui.theme.BuroNightRed
 import com.example.ui.theme.BuroSurfaceElevated
+import kotlin.math.roundToInt
 
 @Composable
 fun MusicScreen(
     music: MusicTrackState,
+    musicHistory: List<MusicHistoryEntry> = emptyList(),
+    musicHistoryArt: Map<String, Bitmap> = emptyMap(),
     lyricsState: LyricsState,
     showLyricsView: Boolean,
     showQueueView: Boolean = false,
+    showGridView: Boolean = false,
+    gridStatusMessage: String? = null,
     queueItems: List<MediaQueueItem> = emptyList(),
     queueStatusMessage: String = "La app de música no comparte su cola",
     musicLaunchError: String?,
@@ -87,13 +98,14 @@ fun MusicScreen(
     ambientMode: AmbientLightMode,
     onToggleLyricsView: () -> Unit,
     onToggleQueueView: () -> Unit = {},
+    onToggleGridView: () -> Unit = {},
+    onPlayHistoryEntry: (MusicHistoryEntry) -> Unit = {},
     onSkipToQueueItem: (Long) -> Unit = {},
     onOpenMusicApp: () -> Unit,
     onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     onSetMediaVolume: (Float) -> Unit,
-    onHorizontalLockChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val primaryText = if (ambientMode == AmbientLightMode.NIGHT) BuroNightRed else BuroIvory
@@ -116,43 +128,102 @@ fun MusicScreen(
         Color.White.copy(alpha = 0.12f)
     }
 
+    // Rejilla automática cuando no hay música sonando o cuando el usuario la abre manualmente.
+    val isAutoGridMode = !music.isPlaying || music.isSampleData
+    val showGridSlot = !showQueueView && (showGridView || isAutoGridMode)
+    val noticeText = musicLaunchError ?: gridStatusMessage
+    val noticeIsError = musicLaunchError != null
+
     BoxWithConstraints(
         modifier = modifier.fillMaxSize()
     ) {
         val isWide = maxWidth >= 500.dp
 
         if (isWide) {
+            val horizontalStart = 52.dp
+            val horizontalEnd = 28.dp
+            val topPad = 50.dp
+            val bottomPad = 22.dp
+            val gap = 22.dp
+            val panelHeight = (maxHeight - topPad - bottomPad).coerceAtLeast(180.dp)
+            val usableWidth = (maxWidth - horizontalStart - horizontalEnd - gap).coerceAtLeast(240.dp)
+            val leftWidth = when {
+                showQueueView || showGridSlot -> (panelHeight * 1.08f).coerceAtMost(usableWidth * 0.48f)
+                else -> panelHeight.coerceAtMost(usableWidth * 0.44f)
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 52.dp, end = 28.dp, top = 50.dp, bottom = 22.dp),
+                    .padding(start = horizontalStart, end = horizontalEnd, top = topPad, bottom = bottomPad),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(24.dp)
+                horizontalArrangement = Arrangement.spacedBy(gap)
             ) {
-                TrackSwipeBox(
-                    onPrevious = onPrevious,
-                    onNext = onNext,
-                    onHorizontalLockChanged = onHorizontalLockChanged,
+                // Panel izquierdo con la MISMA altura exacta que la tarjeta derecha:
+                // Cola reemplaza la carátula; Rejilla automática aparece en pausa/demo o al abrirla;
+                // Carátula solo abre la app al tocar (sin swipe horizontal).
+                Box(
                     modifier = Modifier
-                        .fillMaxHeight(0.76f)
-                        .aspectRatio(1f)
-                        .testTag("music_album_art_swipe_zone")
+                        .width(leftWidth)
+                        .height(panelHeight)
+                        .testTag("music_left_slot")
                 ) {
-                    AlbumArtPanel(
-                        music = music,
-                        accent = accent,
-                        onClick = onOpenMusicApp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("music_album_art_button")
-                    )
+                    when {
+                        showQueueView -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(playerCardBackdrop)
+                                .border(1.dp, playerCardBorder, RoundedCornerShape(24.dp))
+                                .padding(12.dp)
+                        ) {
+                            PlaybackQueueList(
+                                items = queueItems,
+                                emptyMessage = queueStatusMessage,
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                accent = accent,
+                                onSelectItem = onSkipToQueueItem,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        showGridSlot -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(playerCardBackdrop)
+                                .border(1.dp, playerCardBorder, RoundedCornerShape(24.dp))
+                                .padding(12.dp)
+                        ) {
+                            MusicHistoryGrid(
+                                entries = musicHistory,
+                                artBitmaps = musicHistoryArt,
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                accent = accent,
+                                columns = if (leftWidth >= 280.dp) 3 else 2,
+                                onSelectEntry = onPlayHistoryEntry,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        else -> AlbumArtPanel(
+                            music = music,
+                            accent = accent,
+                            onClick = onOpenMusicApp,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("music_album_art_button")
+                        )
+                    }
                 }
 
-                // Single spacious translucent card enclosing all right-side music controls and lyrics
+                // Tarjeta derecha con controles, letra/EQ, barra de progreso, transporte y volumen
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(0.98f)
+                        .height(panelHeight)
                         .clip(RoundedCornerShape(24.dp))
                         .background(playerCardBackdrop)
                         .border(1.dp, playerCardBorder, RoundedCornerShape(24.dp))
@@ -168,7 +239,7 @@ fun MusicScreen(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(end = 10.dp)
+                                .padding(end = 8.dp)
                                 .clickable(onClick = onOpenMusicApp)
                         ) {
                             Text(
@@ -190,97 +261,75 @@ fun MusicScreen(
                             )
                         }
 
+                        // Botones solo de ícono (sin texto) para Rejilla, Cola y Letra/EQ
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                onClick = onToggleQueueView,
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (showQueueView) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (showQueueView) accent.copy(alpha = 0.65f) else playerCardBorder
-                                ),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .height(40.dp)
-                                    .testTag("music_queue_toggle")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                        contentDescription = if (showQueueView) "Ocultar cola" else "Ver cola",
-                                        tint = if (showQueueView) accent else primaryText,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "Cola",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (showQueueView) accent else primaryText
-                                    )
-                                }
+                            MusicModeIconButton(
+                                selected = showGridSlot,
+                                accent = accent,
+                                borderColor = playerCardBorder,
+                                iconColor = primaryText,
+                                contentDescription = if (showGridSlot) "Ver carátula" else "Ver historial en rejilla",
+                                testTag = "music_grid_toggle",
+                                onClick = onToggleGridView
+                            ) { tint, desc ->
+                                Icon(
+                                    imageVector = Icons.Rounded.GridView,
+                                    contentDescription = desc,
+                                    tint = tint,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
 
-                            Surface(
-                                onClick = onToggleLyricsView,
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (showLyricsView) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (showLyricsView) accent.copy(alpha = 0.65f) else playerCardBorder
-                                ),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .height(40.dp)
-                                    .testTag("music_lyrics_toggle")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (showLyricsView) Icons.Rounded.Equalizer else Icons.Rounded.Lyrics,
-                                        contentDescription = if (showLyricsView) "Ver ecualizador" else "Ver letra",
-                                        tint = if (showLyricsView) accent else primaryText,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = if (showLyricsView) "EQ" else "Letra",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (showLyricsView) accent else primaryText
-                                    )
-                                }
+                            MusicModeIconButton(
+                                selected = showQueueView,
+                                accent = accent,
+                                borderColor = playerCardBorder,
+                                iconColor = primaryText,
+                                contentDescription = if (showQueueView) "Ocultar cola" else "Ver cola",
+                                testTag = "music_queue_toggle",
+                                onClick = onToggleQueueView
+                            ) { tint, desc ->
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    contentDescription = desc,
+                                    tint = tint,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            MusicModeIconButton(
+                                selected = showLyricsView,
+                                accent = accent,
+                                borderColor = playerCardBorder,
+                                iconColor = primaryText,
+                                contentDescription = if (showLyricsView) "Ver ecualizador" else "Ver letra",
+                                testTag = "music_lyrics_toggle",
+                                onClick = onToggleLyricsView
+                            ) { tint, desc ->
+                                Icon(
+                                    imageVector = if (showLyricsView) Icons.Rounded.Equalizer else Icons.Rounded.Lyrics,
+                                    contentDescription = desc,
+                                    tint = tint,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }
 
-                    // Open queue / lyrics / EQ stage breathing freely inside the single player card
+                    // Letra o EQ siempre en la tarjeta derecha (la cola reemplaza la carátula)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .heightIn(min = 112.dp)
+                            .heightIn(min = 96.dp)
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        when {
-                            showQueueView -> PlaybackQueueList(
-                                items = queueItems,
-                                emptyMessage = queueStatusMessage,
-                                primaryText = primaryText,
-                                secondaryText = secondaryText,
-                                accent = accent,
-                                onSelectItem = onSkipToQueueItem,
-                                modifier = Modifier.fillMaxSize()
-                            )
-
-                            showLyricsView -> InstagramLyricsView(
+                        if (showLyricsView) {
+                            InstagramLyricsView(
                                 lyricsState = lyricsState,
                                 positionMs = music.positionMs,
                                 durationMs = music.durationMs,
@@ -290,8 +339,8 @@ fun MusicScreen(
                                 compact = false,
                                 modifier = Modifier.fillMaxSize()
                             )
-
-                            else -> EqWaveform(
+                        } else {
+                            EqWaveform(
                                 isPlaying = music.isPlaying,
                                 barColor = accent,
                                 barCount = 16,
@@ -302,17 +351,17 @@ fun MusicScreen(
                         }
                     }
 
-                    if (musicLaunchError != null) {
+                    if (noticeText != null) {
                         Text(
-                            text = musicLaunchError,
+                            text = noticeText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = BuroError,
+                            color = if (noticeIsError) BuroError else accent,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("music_status_notice")
                         )
                     }
 
-                    // Progress bar + 1:23 / 3:45 indicator centered cleanly
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -336,7 +385,6 @@ fun MusicScreen(
                         )
                     }
 
-                    // Centered transport controls under progress bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
@@ -406,30 +454,72 @@ fun MusicScreen(
                 }
             }
         } else {
+            // Vista compacta (vertical)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(start = 20.dp, end = 20.dp, top = 54.dp, bottom = 30.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
             ) {
-                TrackSwipeBox(
-                    onPrevious = onPrevious,
-                    onNext = onNext,
-                    onHorizontalLockChanged = onHorizontalLockChanged,
+                Box(
                     modifier = Modifier
-                        .size(164.dp)
-                        .testTag("music_album_art_swipe_zone")
+                        .fillMaxWidth()
+                        .height(200.dp)
+                        .testTag("music_left_slot")
                 ) {
-                    AlbumArtPanel(
-                        music = music,
-                        accent = accent,
-                        onClick = onOpenMusicApp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("music_album_art_button")
-                    )
+                    when {
+                        showQueueView -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(playerCardBackdrop)
+                                .border(1.dp, playerCardBorder, RoundedCornerShape(20.dp))
+                                .padding(10.dp)
+                        ) {
+                            PlaybackQueueList(
+                                items = queueItems,
+                                emptyMessage = queueStatusMessage,
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                accent = accent,
+                                onSelectItem = onSkipToQueueItem,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        showGridSlot -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(playerCardBackdrop)
+                                .border(1.dp, playerCardBorder, RoundedCornerShape(20.dp))
+                                .padding(10.dp)
+                        ) {
+                            MusicHistoryGrid(
+                                entries = musicHistory,
+                                artBitmaps = musicHistoryArt,
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                accent = accent,
+                                columns = 3,
+                                onSelectEntry = onPlayHistoryEntry,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        else -> AlbumArtPanel(
+                            music = music,
+                            accent = accent,
+                            onClick = onOpenMusicApp,
+                            modifier = Modifier
+                                .size(176.dp)
+                                .align(Alignment.Center)
+                                .testTag("music_album_art_button")
+                        )
+                    }
                 }
+
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = music.title,
@@ -451,75 +541,74 @@ fun MusicScreen(
                         color = secondaryText
                     )
                 }
-                if (musicLaunchError != null) {
+
+                if (noticeText != null) {
                     Text(
-                        text = musicLaunchError,
+                        text = noticeText,
                         style = MaterialTheme.typography.labelMedium,
-                        color = BuroError,
+                        color = if (noticeIsError) BuroError else accent,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        onClick = onToggleQueueView,
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (showQueueView) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
-                        border = BorderStroke(1.dp, if (showQueueView) accent.copy(alpha = 0.65f) else playerCardBorder),
-                        modifier = Modifier.minimumInteractiveComponentSize().height(38.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "Cola", tint = if (showQueueView) accent else primaryText, modifier = Modifier.size(16.dp))
-                            Text("Cola", style = MaterialTheme.typography.labelMedium, color = if (showQueueView) accent else primaryText)
-                        }
+                    MusicModeIconButton(
+                        selected = showGridSlot,
+                        accent = accent,
+                        borderColor = playerCardBorder,
+                        iconColor = primaryText,
+                        contentDescription = if (showGridSlot) "Ver carátula" else "Ver historial en rejilla",
+                        testTag = "music_grid_toggle",
+                        onClick = onToggleGridView
+                    ) { tint, desc ->
+                        Icon(Icons.Rounded.GridView, contentDescription = desc, tint = tint, modifier = Modifier.size(20.dp))
                     }
-                    Surface(
-                        onClick = onToggleLyricsView,
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (showLyricsView) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
-                        border = BorderStroke(1.dp, if (showLyricsView) accent.copy(alpha = 0.65f) else playerCardBorder),
-                        modifier = Modifier.minimumInteractiveComponentSize().height(38.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(if (showLyricsView) Icons.Rounded.Equalizer else Icons.Rounded.Lyrics, contentDescription = "Letra", tint = if (showLyricsView) accent else primaryText, modifier = Modifier.size(16.dp))
-                            Text(if (showLyricsView) "EQ" else "Letra", style = MaterialTheme.typography.labelMedium, color = if (showLyricsView) accent else primaryText)
-                        }
+                    MusicModeIconButton(
+                        selected = showQueueView,
+                        accent = accent,
+                        borderColor = playerCardBorder,
+                        iconColor = primaryText,
+                        contentDescription = if (showQueueView) "Ocultar cola" else "Ver cola",
+                        testTag = "music_queue_toggle",
+                        onClick = onToggleQueueView
+                    ) { tint, desc ->
+                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = desc, tint = tint, modifier = Modifier.size(20.dp))
+                    }
+                    MusicModeIconButton(
+                        selected = showLyricsView,
+                        accent = accent,
+                        borderColor = playerCardBorder,
+                        iconColor = primaryText,
+                        contentDescription = if (showLyricsView) "Ver ecualizador" else "Ver letra",
+                        testTag = "music_lyrics_toggle",
+                        onClick = onToggleLyricsView
+                    ) { tint, desc ->
+                        Icon(
+                            if (showLyricsView) Icons.Rounded.Equalizer else Icons.Rounded.Lyrics,
+                            contentDescription = desc,
+                            tint = tint,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .heightIn(min = 112.dp)
+                        .heightIn(min = 100.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(playerCardBackdrop)
                         .border(1.dp, playerCardBorder, RoundedCornerShape(16.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    when {
-                        showQueueView -> PlaybackQueueList(
-                            items = queueItems,
-                            emptyMessage = queueStatusMessage,
-                            primaryText = primaryText,
-                            secondaryText = secondaryText,
-                            accent = accent,
-                            onSelectItem = onSkipToQueueItem,
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        showLyricsView -> InstagramLyricsView(
+                    if (showLyricsView) {
+                        InstagramLyricsView(
                             lyricsState = lyricsState,
                             positionMs = music.positionMs,
                             durationMs = music.durationMs,
@@ -529,8 +618,8 @@ fun MusicScreen(
                             compact = true,
                             modifier = Modifier.fillMaxSize()
                         )
-
-                        else -> EqWaveform(
+                    } else {
+                        EqWaveform(
                             isPlaying = music.isPlaying,
                             barColor = accent,
                             barCount = 12,
@@ -540,6 +629,7 @@ fun MusicScreen(
                         )
                     }
                 }
+
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
@@ -564,6 +654,7 @@ fun MusicScreen(
                         Icon(Icons.Rounded.SkipNext, "Siguiente", tint = primaryText)
                     }
                 }
+
                 MusicVolumeControlRow(
                     mediaVolume = mediaVolume,
                     accent = accent,
@@ -573,6 +664,39 @@ fun MusicScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun MusicModeIconButton(
+    selected: Boolean,
+    accent: Color,
+    borderColor: Color,
+    iconColor: Color,
+    contentDescription: String,
+    testTag: String,
+    onClick: () -> Unit,
+    icon: @Composable (tint: Color, contentDescription: String) -> Unit
+) {
+    val bg = if (selected) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f)
+    val border = if (selected) accent.copy(alpha = 0.7f) else borderColor
+    val tint = if (selected) accent else iconColor
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(48.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(bg)
+                .border(BorderStroke(1.dp, border), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            icon(tint, contentDescription)
         }
     }
 }
@@ -651,6 +775,121 @@ private fun AlbumArtPanel(
                 tint = accent.copy(alpha = 0.85f),
                 modifier = Modifier.size(72.dp)
             )
+        }
+    }
+}
+
+@Composable
+internal fun MusicHistoryGrid(
+    entries: List<MusicHistoryEntry>,
+    artBitmaps: Map<String, Bitmap>,
+    primaryText: Color,
+    secondaryText: Color,
+    accent: Color,
+    columns: Int = 2,
+    onSelectEntry: (MusicHistoryEntry) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (entries.isEmpty()) {
+        Box(
+            modifier = modifier
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .testTag("music_history_empty"),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GridView,
+                    contentDescription = null,
+                    tint = accent.copy(alpha = 0.65f),
+                    modifier = Modifier.size(30.dp)
+                )
+                Text(
+                    text = "Aún no hay historial.\nLo que escuches se guardará solo.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = secondaryText,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        return
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns.coerceIn(2, 4)),
+        contentPadding = PaddingValues(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.testTag("music_history_grid")
+    ) {
+        items(entries, key = { it.id }) { entry ->
+            val art = artBitmaps[entry.id]
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(BuroSurfaceElevated)
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                    .clickable { onSelectEntry(entry) }
+                    .testTag("music_history_tile")
+            ) {
+                if (art != null) {
+                    Image(
+                        bitmap = art.asImageBitmap(),
+                        contentDescription = "${entry.title} — ${entry.artist}",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = "${entry.title} — ${entry.artist}",
+                        tint = accent.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .size(28.dp)
+                            .align(Alignment.Center)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color(0xDD06090F)
+                                )
+                            )
+                        )
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = entry.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = primaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (entry.artist.isNotBlank()) {
+                            Text(
+                                text = entry.artist,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondaryText.copy(alpha = 0.90f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
