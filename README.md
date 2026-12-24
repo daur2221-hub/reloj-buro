@@ -2,7 +2,7 @@
 
 **Buró** es una aplicación Android nativa en Kotlin y Jetpack Compose diseñada para las necesidades reales de David al usar un teléfono AMOLED en horizontal como reloj nocturno de cabecera mientras carga, junto con el control directo Bluetooth Low Energy (BLE) de su tira LED (`BJ_LED_M`).
 
-Su flujo se inspiró en el funcionamiento de Nightstand para construir desde cero un producto propio y práctico adaptado a sus necesidades diarias —inspirada en el funcionamiento de Nightstand, no iniciada como Nightstand—, y cualquier persona es bienvenida a usarla, adaptarla o modificarla según lo que necesite.
+Su flujo se inspiró en el funcionamiento de Nightstand para construir desde cero un producto propio y práctico adaptado a sus necesidades diarias —inspirada en el funcionamiento de Nightstand—, y cualquier persona es bienvenida a usarla, adaptarla o modificarla según lo que necesite.
 
 **Versión actual: 0.1.24**
 
