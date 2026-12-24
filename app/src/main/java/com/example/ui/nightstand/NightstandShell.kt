@@ -66,6 +66,7 @@ import com.example.ui.components.AmbientLightOverlay
 import com.example.ui.components.AntiBurnInOverlay
 import com.example.ui.components.CameraIslandOverlay
 import com.example.ui.components.DynamicSkyBackground
+import com.example.ui.components.FullScreenIntentAlertBanner
 import com.example.ui.components.OtaPushBanner
 import com.example.ui.components.calculateBurnInOffset
 import com.example.ui.components.deriveMusicAccentColor
@@ -127,6 +128,9 @@ fun NightstandShell(
     flashlightNotice: String? = null,
     onToggleFlashlight: () -> Unit = {},
     onOpenOtaSettings: () -> Unit,
+    showFullScreenIntentPrompt: Boolean = false,
+    onOpenFullScreenIntentSettings: () -> Unit = {},
+    onDismissFullScreenIntentPrompt: () -> Unit = {},
     onDirectOtaUpdate: (RemoteVersionInfo) -> Unit = {},
     onDismissOtaBanner: (Int) -> Unit,
     onSelectDuoCard: (DuoCardType) -> Unit,
@@ -508,9 +512,10 @@ fun NightstandShell(
         }
 
         val isOtaBannerVisible = shouldShowOtaPushBanner(otaStatus, ambientMode, dismissedOtaVersionCode)
+        val isPermissionBannerVisible = showFullScreenIntentPrompt && ambientMode != AmbientLightMode.SLEEP
 
-        // 3. Centered discreet top pill (hidden cleanly while OTA push banner is visible)
-        if (!isOtaBannerVisible) {
+        // 3. Centered discreet top pill (hidden cleanly while OTA or permission banner is visible)
+        if (!isOtaBannerVisible && !isPermissionBannerVisible) {
             CameraIslandOverlay(
                 mode = settings.cameraIslandMode,
                 ambientMode = effectiveUiAmbient,
@@ -529,16 +534,29 @@ fun NightstandShell(
             )
         }
 
-        // 3b. Discreet slide-down OTA push notification banner
-        OtaPushBanner(
-            otaStatus = otaStatus,
-            ambientMode = effectiveUiAmbient,
-            dismissedVersionCode = dismissedOtaVersionCode,
-            onUpdateNow = onDirectOtaUpdate,
-            onOpenOtaUpdate = onOpenOtaSettings,
-            onDismiss = onDismissOtaBanner,
-            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-        )
+        // 3a. Proactive alert if Android revoked fullScreenIntent after an APK update
+        if (isPermissionBannerVisible) {
+            FullScreenIntentAlertBanner(
+                ambientMode = effectiveUiAmbient,
+                onOpenSettings = onOpenFullScreenIntentSettings,
+                onDismiss = onDismissFullScreenIntentPrompt,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 56.dp, vertical = 10.dp)
+            )
+        } else {
+            // 3b. Discreet slide-down OTA push notification banner
+            OtaPushBanner(
+                otaStatus = otaStatus,
+                ambientMode = effectiveUiAmbient,
+                dismissedVersionCode = dismissedOtaVersionCode,
+                onUpdateNow = onDirectOtaUpdate,
+                onOpenOtaUpdate = onOpenOtaSettings,
+                onDismiss = onDismissOtaBanner,
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+            )
+        }
 
         // 4. Soft 1-2px checkerboard anti-burn-in overlay (or 5s visible check pattern)
         AntiBurnInOverlay(

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +32,7 @@ import com.example.data.AppDiagnosticLogger
 import com.example.model.AmbientLightMode
 import com.example.model.SettingsTab
 import com.example.service.DockMonitorService
+import com.example.service.shouldPromptFullScreenIntent
 import com.example.ui.BuroViewModel
 import com.example.ui.components.MiniAlmaPreloader
 import com.example.ui.nightstand.NightstandShell
@@ -175,6 +177,28 @@ class MainActivity : ComponentActivity() {
 
                 val showWizard = isSettingsLoaded && (!settings.isSetupCompleted || isSettingsOpen)
                 isInWizardMode = showWizard
+                var fullScreenPromptDismissed by remember { mutableStateOf(false) }
+                var loggedMissingFullScreen by remember { mutableStateOf(false) }
+                val needsFullScreenIntent = isSettingsLoaded && shouldPromptFullScreenIntent(
+                    sdkInt = Build.VERSION.SDK_INT,
+                    isSetupCompleted = settings.isSetupCompleted,
+                    autoDockEnabled = settings.autoDockEnabled,
+                    skippedAutoDock = settings.skippedAutoDock,
+                    hasFullScreenIntentPermission = permissionSnapshot.hasFullScreenIntentPermission
+                )
+                LaunchedEffect(permissionSnapshot.hasFullScreenIntentPermission, needsFullScreenIntent) {
+                    if (permissionSnapshot.hasFullScreenIntentPermission) {
+                        fullScreenPromptDismissed = false
+                        loggedMissingFullScreen = false
+                    } else if (needsFullScreenIntent && !loggedMissingFullScreen) {
+                        loggedMissingFullScreen = true
+                        AppDiagnosticLogger.logInfo(
+                            "Permisos",
+                            "Pantalla completa sobre bloqueo (fullScreenIntent) está revocado; mostrando aviso al abrir."
+                        )
+                    }
+                }
+                val showFullScreenIntentPrompt = needsFullScreenIntent && !fullScreenPromptDismissed
 
                 // Menús/configuración libres (vertical y horizontal); modo buró iniciado siempre horizontal.
                 LaunchedEffect(isSettingsLoaded, showWizard) {
@@ -254,6 +278,7 @@ class MainActivity : ComponentActivity() {
                         onSkipAutoDock = viewModel::skipAutoDockForNow,
                         onOpenOverlaySettings = viewModel::openOverlayPermissionSettings,
                         onOpenFullScreenIntentSettings = viewModel::openFullScreenIntentSettings,
+                        showFullScreenIntentPrompt = needsFullScreenIntent,
                         onOpenDreamSettings = viewModel::openDreamSettings,
                         onOpenBatteryOptimizationSettings = viewModel::openBatteryOptimizationSettings,
                         onOpenAppDetailsSettings = viewModel::openAppDetailsSettings,
@@ -353,6 +378,9 @@ class MainActivity : ComponentActivity() {
                         flashlightNotice = flashlightNotice,
                         onToggleFlashlight = viewModel::toggleFlashlight,
                         onOpenOtaSettings = { viewModel.openSetupWizard(SettingsTab.ADVANCED) },
+                        showFullScreenIntentPrompt = showFullScreenIntentPrompt,
+                        onOpenFullScreenIntentSettings = viewModel::openFullScreenIntentSettings,
+                        onDismissFullScreenIntentPrompt = { fullScreenPromptDismissed = true },
                         onDirectOtaUpdate = viewModel::downloadAndInstallFromBanner,
                         onDismissOtaBanner = viewModel::dismissOtaBanner,
                         onSelectDuoCard = viewModel::selectActiveDuoCard,
@@ -362,7 +390,7 @@ class MainActivity : ComponentActivity() {
                         onToggleLyricsView = viewModel::toggleLyricsView,
                         onToggleQueueView = viewModel::toggleQueueView,
                         onToggleGridView = viewModel::toggleGridView,
-                        onPlayHistoryEntry = viewModel::playHistoryEntry,
+                        onPlayHistoryEntry = { entry -> viewModel.playHistoryEntry(entry, this@MainActivity) },
                         onSkipToQueueItem = viewModel::skipToQueueItem,
                         onOpenMusicApp = { viewModel.openActiveMediaApp(this@MainActivity) },
                         onSetMediaVolume = viewModel::setMediaVolume,
@@ -442,22 +470,22 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         isForegroundStarted = true
-        DockMonitorService.isActivityVisible = true
+        DockMonitorService.setActivityVisible(applicationContext, true)
         DockMonitorService.cancelFullScreenWakeNotification(this)
         viewModel.onForegroundStarted()
     }
 
     override fun onResume() {
         super.onResume()
-        DockMonitorService.isActivityVisible = true
+        DockMonitorService.setActivityVisible(applicationContext, true)
         DockMonitorService.cancelFullScreenWakeNotification(this)
         viewModel.onResumed()
     }
 
     override fun onStop() {
         isForegroundStarted = false
-        DockMonitorService.isActivityVisible = false
         DockMonitorService.setNightstandActive(applicationContext, false)
+        DockMonitorService.setActivityVisible(applicationContext, false)
         viewModel.onForegroundStopped()
         super.onStop()
     }

@@ -962,12 +962,14 @@ class BuroViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun playHistoryEntry(entry: MusicHistoryEntry) {
-        val (_, msg) = mediaRepo.playFromSearch(entry.title, entry.artist)
-        if (msg != null) {
-            showGridStatusMessage(msg)
-        }
-        _showGridView.value = false
+    fun playHistoryEntry(entry: MusicHistoryEntry, activity: Activity? = null) {
+        val notice = "Historial visual: el reproductor no permite iniciar esta pista desde aquí; abriendo app."
+        AppDiagnosticLogger.logInfo(
+            "Música",
+            "Toque en historial '${entry.title}': abriendo reproductor activo (YouTube Music ignora playFromSearch)."
+        )
+        showGridStatusMessage(notice)
+        openActiveMediaApp(activity)
     }
 
     private fun showGridStatusMessage(message: String) {

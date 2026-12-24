@@ -818,13 +818,30 @@ internal fun MusicHistoryGrid(
         return
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(columns.coerceIn(2, 4)),
-        contentPadding = PaddingValues(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.testTag("music_history_grid")
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Text(
+            text = "Historial visual · Tocar abre el reproductor",
+            style = MaterialTheme.typography.labelSmall,
+            color = secondaryText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(horizontal = 2.dp)
+                .testTag("music_history_honest_header")
+        )
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns.coerceIn(2, 4)),
+            contentPadding = PaddingValues(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("music_history_grid")
+        ) {
         items(entries, key = { it.id }) { entry ->
             val art = artBitmaps[entry.id]
             Box(
@@ -890,6 +907,7 @@ internal fun MusicHistoryGrid(
                     }
                 }
             }
+        }
         }
     }
 }

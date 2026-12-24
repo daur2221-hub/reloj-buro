@@ -95,6 +95,7 @@ import com.example.model.PermissionStatusSnapshot
 import com.example.model.SettingsTab
 import com.example.model.WeatherData
 import com.example.ui.components.BurnInMagnifiedPreview
+import com.example.ui.components.FullScreenIntentAlertBanner
 import com.example.ui.theme.BuroAmber
 import com.example.ui.theme.BuroCardBorder
 import com.example.ui.theme.BuroIvory
@@ -140,6 +141,7 @@ fun SetupWizardScreen(
     onSkipAutoDock: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenFullScreenIntentSettings: () -> Unit = {},
+    showFullScreenIntentPrompt: Boolean = false,
     onOpenDreamSettings: () -> Unit,
     onOpenBatteryOptimizationSettings: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit,
@@ -261,6 +263,12 @@ fun SetupWizardScreen(
 
     val bodyContent: @Composable () -> Unit = {
         if (settings.isSetupCompleted) {
+            if (showFullScreenIntentPrompt) {
+                FullScreenIntentAlertBanner(
+                    onOpenSettings = onOpenFullScreenIntentSettings,
+                    onDismiss = null
+                )
+            }
             if (selectedSettingsTab == SettingsTab.GENERAL) {
                 SetupSectionCard(title = "Versión y actualización OTA") {
                     Text(

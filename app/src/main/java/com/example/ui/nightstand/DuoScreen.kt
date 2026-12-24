@@ -841,111 +841,61 @@ private fun DuoCardBody(
                         }
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    IconButton(
+                        onClick = onToggleLyricsView,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (showLyricsView) musicAccent.copy(alpha = 0.22f)
+                                else Color.White.copy(alpha = 0.06f)
+                            )
+                            .testTag("duo_music_lyrics_toggle")
                     ) {
-                        IconButton(
-                            onClick = onToggleQueueView,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (showQueueView) musicAccent.copy(alpha = 0.22f)
-                                    else Color.White.copy(alpha = 0.06f)
-                                )
-                                .testTag("duo_music_queue_toggle")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                contentDescription = if (showQueueView) "Ocultar cola" else "Ver cola",
-                                tint = if (showQueueView) musicAccent else secondaryText,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = onToggleLyricsView,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (showLyricsView) musicAccent.copy(alpha = 0.22f)
-                                    else Color.White.copy(alpha = 0.06f)
-                                )
-                                .testTag("duo_music_lyrics_toggle")
-                        ) {
-                            Icon(
-                                imageVector = if (showLyricsView) Icons.Rounded.Equalizer else Icons.Rounded.Lyrics,
-                                contentDescription = if (showLyricsView) "Ver ecualizador" else "Ver letra",
-                                tint = if (showLyricsView) musicAccent else secondaryText,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = if (showLyricsView) Icons.Rounded.Equalizer else Icons.Rounded.Lyrics,
+                            contentDescription = if (showLyricsView) "Ver ecualizador" else "Ver letra",
+                            tint = if (showLyricsView) musicAccent else secondaryText,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
 
-                // Middle: scrollable queue (outside TrackSwipeBox to prevent gesture conflicts),
-                // or Instagram-style lyrics / centered EQ inside swipe-to-skip stage.
+                // Middle: simple Duo player without queue — Instagram-style lyrics or centered EQ.
                 val duoLyricsBg = if (ambientMode == AmbientLightMode.NIGHT) Color(0x6E140303) else Color(0x520B1019)
-                if (showQueueView) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .heightIn(min = 104.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(duoLyricsBg)
-                            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        PlaybackQueueList(
-                            items = queueItems,
-                            emptyMessage = queueStatusMessage,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .heightIn(min = 104.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(duoLyricsBg)
+                        .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .clickable(onClick = onOpenMusicApp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (showLyricsView) {
+                        InstagramLyricsView(
+                            lyricsState = lyricsState,
+                            positionMs = music.positionMs,
+                            durationMs = music.durationMs,
                             primaryText = primaryText,
                             secondaryText = secondaryText,
                             accent = musicAccent,
-                            onSelectItem = onSkipToQueueItem,
+                            compact = true,
                             modifier = Modifier.fillMaxSize()
                         )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .heightIn(min = 104.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(duoLyricsBg)
-                            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .clickable(onClick = onOpenMusicApp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (showLyricsView) {
-                            InstagramLyricsView(
-                                lyricsState = lyricsState,
-                                positionMs = music.positionMs,
-                                durationMs = music.durationMs,
-                                primaryText = primaryText,
-                                secondaryText = secondaryText,
-                                accent = musicAccent,
-                                compact = true,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            EqWaveform(
-                                isPlaying = music.isPlaying,
-                                barColor = musicAccent,
-                                barCount = 14,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.75f)
-                                    .height(22.dp)
-                            )
-                        }
+                    } else {
+                        EqWaveform(
+                            isPlaying = music.isPlaying,
+                            barColor = musicAccent,
+                            barCount = 14,
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .height(22.dp)
+                        )
                     }
                 }
 

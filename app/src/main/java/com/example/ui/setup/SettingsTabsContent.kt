@@ -1155,28 +1155,46 @@ fun SettingsTabBody(
                 SetupSectionCard(title = "Diagnóstico en vivo") {
                     val liveIsLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                     val miniAlmaSnap by MiniAlmaPreloader.snapshot.collectAsStateWithLifecycle()
+                    val overlayOk = permissions.hasOverlayPermission
+                    val fullScreenOk = permissions.hasFullScreenIntentPermission
+                    val batteryOk = permissions.isIgnoringBatteryOptimizations
+                    val motionText = when {
+                        !dockDiagnostics.hasAccelSample -> "Sin muestra aún"
+                        dockDiagnostics.isStill -> "En reposo (${dockDiagnostics.secondsSinceLastMotion ?: 0}s quieto)"
+                        else -> "En movimiento (${dockDiagnostics.secondsSinceLastMotion ?: 0}s · Δ=${"%.2f".format(dockDiagnostics.lastAccelDelta)})"
+                    }
                     DiagnosticStatusLine("Servicio monitor", if (dockDiagnostics.isServiceRunning) "Activo" else "Detenido", dockDiagnostics.isServiceRunning)
                     DiagnosticStatusLine("Cargador conectado", if (dockDiagnostics.isCharging) "Sí" else "No", dockDiagnostics.isCharging)
                     DiagnosticStatusLine("Orientación sistema", if (liveIsLandscape) "Horizontal" else "Vertical", liveIsLandscape)
-                    DiagnosticStatusLine("Sensor físico", if (dockDiagnostics.isPhysicalLandscape) "Horizontal" else "Vertical", dockDiagnostics.isPhysicalLandscape)
-                    DiagnosticStatusLine("Movimiento / reposo", if (dockDiagnostics.isStill) "En reposo" else "En movimiento", dockDiagnostics.isStill)
                     DiagnosticStatusLine(
-                        "Ventana vigilancia 60s",
-                        dockDiagnostics.surveillanceWindowRemainingSec?.let { "${it}s" } ?: "En espera",
-                        dockDiagnostics.surveillanceWindowRemainingSec != null
+                        "Sensor físico",
+                        if (!dockDiagnostics.hasAccelSample) "Esperando muestra…"
+                        else if (dockDiagnostics.isPhysicalLandscape) "Horizontal" else "Vertical",
+                        dockDiagnostics.hasAccelSample && dockDiagnostics.isPhysicalLandscape
+                    )
+                    DiagnosticStatusLine("Acelerómetro", if (dockDiagnostics.isSensorListening) "Leyendo (~200 ms)" else "En pausa", dockDiagnostics.isSensorListening)
+                    DiagnosticStatusLine("Movimiento / reposo", motionText, dockDiagnostics.isStill)
+                    DiagnosticStatusLine(
+                        "Ventana rápida 60s",
+                        dockDiagnostics.surveillanceWindowRemainingSec?.let { "${it}s" } ?: if (dockDiagnostics.isCharging && dockDiagnostics.isSensorListening) "Vigilancia baja" else "Inactiva",
+                        dockDiagnostics.surveillanceWindowRemainingSec != null || (dockDiagnostics.isCharging && dockDiagnostics.isSensorListening)
                     )
                     DiagnosticStatusLine("Bloqueo de pantalla", if (dockDiagnostics.isDeviceLocked) "Bloqueada" else "Desbloqueada", true)
                     DiagnosticStatusLine("Estado de pantalla", if (dockDiagnostics.isInteractive) "Encendida" else "Apagada", true)
                     DiagnosticStatusLine(
                         "Auto-apertura",
-                        dockDiagnostics.autoDockPendingSeconds?.let { "En ${it}s…" }
-                            ?: if (dockDiagnostics.isCharging && (liveIsLandscape || dockDiagnostics.isPhysicalLandscape)) "Lista" else "En espera",
-                        dockDiagnostics.autoDockPendingSeconds != null || (dockDiagnostics.isCharging && (liveIsLandscape || dockDiagnostics.isPhysicalLandscape))
+                        dockDiagnostics.autoDockBlockReason,
+                        dockDiagnostics.autoDockBlockReason.startsWith("Listo")
                     )
-                    DiagnosticStatusLine("Permiso overlay", if (dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission) "Concedido" else "Falta", dockDiagnostics.canDrawOverlays || permissions.hasOverlayPermission)
-                    DiagnosticStatusLine("Pantalla completa (fullScreenIntent)", if (dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission) "Concedido" else "Falta", dockDiagnostics.canUseFullScreenIntent || permissions.hasFullScreenIntentPermission)
+                    DiagnosticStatusLine("Permiso overlay", if (overlayOk) "Concedido" else "Falta", overlayOk)
+                    DiagnosticStatusLine("Pantalla completa (fullScreenIntent)", if (fullScreenOk) "Concedido" else "Falta", fullScreenOk)
                     DiagnosticStatusLine("Protector DreamService", if (permissions.isDreamServiceEnabled) "Activo" else "No elegido", permissions.isDreamServiceEnabled)
-                    DiagnosticStatusLine("Sin ahorro de batería", if (dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations) "Sí" else "Falta", dockDiagnostics.isBatteryOptIgnored || permissions.isIgnoringBatteryOptimizations)
+                    DiagnosticStatusLine("Sin ahorro de batería", if (batteryOk) "Sí" else "Falta", batteryOk)
+                    Text(
+                        text = "Muestreo: SENSOR_DELAY_NORMAL (~200 ms, ~5 Hz). Reposo: ΔL1 ≤ 1.35 m/s² durante 2.4 s + 4 lecturas de confirmación (1.6 s).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BuroMuted
+                    )
                     DiagnosticStatusLine(
                         "Mini Alma (.riv precargado)",
                         when {

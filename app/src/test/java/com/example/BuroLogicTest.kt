@@ -636,4 +636,151 @@ class BuroLogicTest {
         assertEquals("mini_alma_artboard", com.example.ui.components.MiniAlmaRiveContract.ARTBOARD_NAME)
         assertEquals("MiniAlma", com.example.ui.components.MiniAlmaRiveContract.STATE_MACHINE_NAME)
     }
+
+    @Test
+    fun accelPhysicalLandscape_andMotionThreshold_behaveAsDeclared() {
+        assertTrue(com.example.service.isAccelPhysicalLandscape(ax = 9.5f, ay = 0.8f))
+        assertTrue(com.example.service.isAccelPhysicalLandscape(ax = -8.2f, ay = 1.5f))
+        assertFalse(com.example.service.isAccelPhysicalLandscape(ax = 0.5f, ay = 9.6f))
+        assertFalse(com.example.service.isAccelPhysicalLandscape(ax = 4.0f, ay = 4.0f))
+
+        assertFalse(com.example.service.isMotionDeltaSignificant(0.3f))
+        assertFalse(com.example.service.isMotionDeltaSignificant(com.example.service.AUTO_DOCK_MOTION_DELTA_THRESHOLD))
+        assertTrue(com.example.service.isMotionDeltaSignificant(com.example.service.AUTO_DOCK_MOTION_DELTA_THRESHOLD + 0.2f))
+    }
+
+    @Test
+    fun resolveAutoDockBlockReason_reportsExactBlockingCondition() {
+        assertTrue(
+            com.example.service.resolveAutoDockBlockReason(
+                isServiceRunning = false,
+                autoDockEnabled = true,
+                skippedAutoDock = false,
+                isCharging = true,
+                isNightstandActive = false,
+                isActivityVisible = false,
+                isSystemLandscape = true,
+                isPhysicalLandscape = true,
+                hasAccelSample = true,
+                isStill = true,
+                isDeviceLocked = false,
+                canDrawOverlays = true,
+                canUseFullScreenIntent = true,
+                pendingSeconds = null
+            ).contains("servicio monitor detenido")
+        )
+        assertTrue(
+            com.example.service.resolveAutoDockBlockReason(
+                isServiceRunning = true,
+                autoDockEnabled = true,
+                skippedAutoDock = false,
+                isCharging = true,
+                isNightstandActive = false,
+                isActivityVisible = true,
+                isSystemLandscape = true,
+                isPhysicalLandscape = true,
+                hasAccelSample = true,
+                isStill = true,
+                isDeviceLocked = false,
+                canDrawOverlays = true,
+                canUseFullScreenIntent = true,
+                pendingSeconds = null
+            ).contains("Ajustes visible")
+        )
+        assertTrue(
+            com.example.service.resolveAutoDockBlockReason(
+                isServiceRunning = true,
+                autoDockEnabled = true,
+                skippedAutoDock = false,
+                isCharging = true,
+                isNightstandActive = false,
+                isActivityVisible = false,
+                isSystemLandscape = true,
+                isPhysicalLandscape = true,
+                hasAccelSample = true,
+                isStill = false,
+                isDeviceLocked = false,
+                canDrawOverlays = true,
+                canUseFullScreenIntent = true,
+                pendingSeconds = null
+            ).contains("movimiento")
+        )
+        assertTrue(
+            com.example.service.resolveAutoDockBlockReason(
+                isServiceRunning = true,
+                autoDockEnabled = true,
+                skippedAutoDock = false,
+                isCharging = true,
+                isNightstandActive = false,
+                isActivityVisible = false,
+                isSystemLandscape = true,
+                isPhysicalLandscape = true,
+                hasAccelSample = true,
+                isStill = true,
+                isDeviceLocked = true,
+                canDrawOverlays = true,
+                canUseFullScreenIntent = false,
+                pendingSeconds = null
+            ).contains("fullScreenIntent")
+        )
+        assertEquals(
+            "Listo — abriendo en 2s…",
+            com.example.service.resolveAutoDockBlockReason(
+                isServiceRunning = true,
+                autoDockEnabled = true,
+                skippedAutoDock = false,
+                isCharging = true,
+                isNightstandActive = false,
+                isActivityVisible = false,
+                isSystemLandscape = true,
+                isPhysicalLandscape = true,
+                hasAccelSample = true,
+                isStill = true,
+                isDeviceLocked = false,
+                canDrawOverlays = true,
+                canUseFullScreenIntent = true,
+                pendingSeconds = 2
+            )
+        )
+    }
+
+    @Test
+    fun shouldPromptFullScreenIntent_triggersOnlyOnAndroid14PlusWhenMissing() {
+        assertFalse(
+            com.example.service.shouldPromptFullScreenIntent(
+                sdkInt = 33,
+                isSetupCompleted = true,
+                autoDockEnabled = true,
+                skippedAutoDock = false,
+                hasFullScreenIntentPermission = false
+            )
+        )
+        assertTrue(
+            com.example.service.shouldPromptFullScreenIntent(
+                sdkInt = 34,
+                isSetupCompleted = true,
+                autoDockEnabled = true,
+                skippedAutoDock = false,
+                hasFullScreenIntentPermission = false
+            )
+        )
+        assertFalse(
+            com.example.service.shouldPromptFullScreenIntent(
+                sdkInt = 34,
+                isSetupCompleted = true,
+                autoDockEnabled = true,
+                skippedAutoDock = false,
+                hasFullScreenIntentPermission = true
+            )
+        )
+        assertFalse(
+            com.example.service.shouldPromptFullScreenIntent(
+                sdkInt = 34,
+                isSetupCompleted = true,
+                autoDockEnabled = false,
+                skippedAutoDock = false,
+                hasFullScreenIntentPermission = false
+            )
+        )
+    }
 }

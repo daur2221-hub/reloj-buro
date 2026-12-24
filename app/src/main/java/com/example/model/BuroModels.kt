@@ -235,6 +235,10 @@ data class DockDiagnosticsState(
     val isLandscape: Boolean = false,
     val isPhysicalLandscape: Boolean = false,
     val isStill: Boolean = false,
+    val isSensorListening: Boolean = false,
+    val hasAccelSample: Boolean = false,
+    val secondsSinceLastMotion: Int? = null,
+    val lastAccelDelta: Float = 0f,
     val isDeviceLocked: Boolean = false,
     val isInteractive: Boolean = true,
     val canDrawOverlays: Boolean = false,
@@ -242,6 +246,7 @@ data class DockDiagnosticsState(
     val isBatteryOptIgnored: Boolean = false,
     val surveillanceWindowRemainingSec: Int? = null,
     val autoDockPendingSeconds: Int? = null,
+    val autoDockBlockReason: String = "Sin evaluar aún",
     val lastChargerEvent: String = "Sin eventos aún"
 )
 
