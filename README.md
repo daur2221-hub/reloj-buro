@@ -2,56 +2,59 @@
 
 **Buró** es una aplicación Android nativa en Kotlin y Jetpack Compose diseñada para las necesidades reales de David al usar un teléfono AMOLED en horizontal como reloj nocturno de cabecera mientras carga, junto con el control directo Bluetooth Low Energy (BLE) de su tira LED (`BJ_LED_M`).
 
-Su flujo se inspiró en Nightstand para construir desde cero un producto propio y práctico adaptado a sus necesidades diarias —no como una app recreativa—, y cualquier persona es bienvenida a usarla, adaptarla o modificarla según lo que necesite.
+Su flujo se inspiró en el funcionamiento de Nightstand para construir desde cero un producto propio y práctico adaptado a sus necesidades diarias —no como una app recreativa y no iniciada como Nightstand—, y cualquier persona es bienvenida a usarla, adaptarla o modificarla según lo que necesite.
 
-## Qué hace hoy (v0.1.7)
+**Versión actual: 0.1.24**
 
-- **Reloj personalizable y cielo dinámico:** Fondo vivo según la hora del día y reloj configurable en tipografía, grosor, tamaño, color, etiqueta personalizada, fecha, próxima alarma, clima mini y batería.
-- **Modo Duo:** Hora grande a la izquierda y tarjetas verticales deslizables a la derecha para Clima, Música, Alarma, Luces LED, Dormir y Temporizador general.
-- **Píldora superior sin solapes y controles rápidos:** Franja superior dedicada que nunca se encima con las tarjetas ni botones; muestra el temporizador activo, la música real o la carga, y al tocar la píldora de música abre los controles básicos (atrás, reproducir/pausar y siguiente).
-- **Música del sistema y letras sin recortes:** Lee la sesión multimedia (`MediaSessionManager`), extrae acentos de la carátula, ajusta el volumen multimedia del sistema y muestra letras sincronizadas mediante LRCLIB estilo historia con ajuste automático de altura para que no se corten abajo.
-- **Protección AMOLED y modo noche rojo:** Desplazamiento sutil de píxeles por minuto, malla ajedrez anti-quemadura tras inactividad configurable (3, 5 o 10 min) en cualquier modo y filtro rojo nocturno automático según el sensor de luz ambiental.
-- **Tira LED BLE (`BJ_LED_M` / `0000EE01`):** Envío continuo sin espera (`WRITE_NR`), calibración gamma/RGB, rueda de color flotante, efectos suaves (respiración, degradado, arcoíris, atardecer/amanecer graduales y ciclo alternado) y modo Cine tenue (rojo o ámbar de 10% a 20%).
-- **Modo música rítmico tipo juego musical:** Captura real con preferencia por `Visualizer(0)` y ruta automática por micrófono (`AudioRecord`), separando sub-graves y golpes rítmicos de la voz o ruido ambiente, con transiciones de color armónicas al beat en estilo **Tranquilo** y **Fiesta**.
-- **Activación automática:** Servicio en primer plano y `DreamService` que abren directo en modo buró al conectarse el cargador en horizontal (con pantalla bloqueada o desbloqueada) y cierran al desconectarlo.
+## Qué hace hoy (v0.1.24)
 
-## Requisitos y compilación
+- **Reloj personalizable y cielo dinámico:** Cielo vivo en la pantalla de reloj, con fondo vivo según la hora del día, fecha legible y reloj configurable en tipografía, grosor, tamaño, color, etiqueta personalizada, fecha, próxima alarma, clima mini y batería.
+- **Mini Alma:** Se precarga desde la apertura de la app y el GIF solo se muestra si todavía no está lista.
+- **Modo Duo:** Hora grande a la izquierda y tarjetas verticales deslizables a la derecha para Clima, Tira LED, Música y Alma.
+- **Píldora Alma:** Compañera animada con 22 estados y 5 niveles de atención (de presencia tranquila a aviso importante), que puede tomar la pantalla completa al tocarla. Integra Google Gemini para responder preguntas de voz y texto, con una personalidad cálida y clara.
+- **Música y YouTube Music:** Reproductor nativo de YouTube Music dentro de la app (login con cookies y credenciales SAPISID), control de sesiones multimedia del sistema y cola de reproducción en el reproductor, con un botón que reemplaza la carátula para verla. En **Ajustes → Música** hay además una sonda de exploración MediaBrowser.
+- **Protección AMOLED:** Anti-quemadura con movimiento de 1-2 px cada minuto, siempre, además de malla antipíxel, parpadeo RGB, atenuación nocturna programable y brillo controlado.
+- **Tira LED Bluetooth:** Control BLE directo de la tira `BJ_LED_M` (encendido, brillo, color y efectos), con apagado automático de la tira cuando la app se cierra.
+- **Activación automática:** Inicia sola al conectar el cargador, tanto con el teléfono bloqueado como también desbloqueado, y se queda en segundo plano al cerrar. El modo buró se fuerza en horizontal, con los menús adaptados a esa orientación.
 
-- **Android Studio** o línea de comandos con **JDK 17** y Android SDK (`compileSdk 36`, `minSdk 24`).
-- No requiere llaves privadas ni secretos para compilar o ejecutar las funciones principales.
+## En camino / pendiente
 
-### Comandos Gradle
+- **Analizador de luces en modo música:** Sigue pendiente, sin cambios en esta versión.
+- **Modo linterna:** Fichado para la versión 0.1.25.
+- **Avisos de Alma:** Recordatorios por voz/texto con alertas visuales en pantalla y en la tira LED.
+- **Más temas de cielo:** Amaneceres, atardeceres y noches estrelladas animadas.
 
-```bash
-# Ejecutar pruebas unitarias locales
-./gradlew :app:testDebugUnitTest
+## Actualizaciones dentro de la app
 
-# Compilar APK de depuración
-./gradlew :app:assembleDebug
-```
+Al abrirse, Buró consulta el archivo `version.json` de este repositorio y, si hay una versión nueva, ofrece descargarla e instalarla sin salir de la app.
 
-El APK generado queda en `app/build/outputs/apk/debug/`.
-
-## Actualizaciones OTA desde GitHub
-
-Buró incluye un comprobador integrado de actualizaciones sin tienda de aplicaciones:
-
-1. La app consulta el archivo `version.json` en la raíz del repositorio en GitHub.
-2. Compara `versionCode` contra la versión instalada.
-3. Si hay una versión mayor disponible, muestra un aviso discreto dentro de la app y permite descargar e instalar el APK desde GitHub Releases mediante `FileProvider` (requiere el permiso del sistema *Instalar aplicaciones desconocidas*).
-
-Formato de `version.json`:
+Ejemplo de formato de `version.json` (con valores de ejemplo):
 
 ```json
 {
-  "versionName": "0.1.7",
   "versionCode": 8,
-  "apkUrl": "https://github.com/daur2221-hub/reloj-buro/releases/download/v0.1.7/reloj-buro-0.1.7-debug.apk"
+  "versionName": "0.1.7",
+  "apkUrl": "https://github.com/daur2221-hub/reloj-buro/releases/download/v0.1.7/buru-v0.1.7.apk",
+  "notes": "Mejoras y correcciones."
 }
 ```
 
-## Créditos y licencia
+## Cómo compilar
 
-App vibe codeada, hecha con amor por **David**, **Alma** y **Google AI Studio**.
+1. Abre el proyecto en Android Studio (o compila con Gradle: `./gradlew assembleDebug`).
+2. Instala el APK generado en un teléfono Android.
+3. Concede los permisos que pida la app (notificaciones, Bluetooth y, si quieres, acceso a notificaciones para el control de música).
+4. Para usar Alma, configura tu clave de la API de Gemini en los ajustes de la app.
 
-Distribuido bajo licencia **MIT**. Consulta el archivo [LICENSE](LICENSE) para más detalles.
+## Privacidad
+
+- Tus credenciales de YouTube Music y tu clave de Gemini se guardan solo en tu dispositivo.
+- La app no envía datos a servidores propios: solo se comunica con los servicios que tú conectes (YouTube Music y Gemini).
+
+## Créditos
+
+Vibe codeado con amor por **David**, **Alma** y **Google AI Studio**.
+
+## Licencia
+
+MIT. Úsala, modifícala y compártela como quieras.
